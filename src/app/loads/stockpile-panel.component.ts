@@ -26,6 +26,10 @@ export interface StockTile {
   productionOnly: boolean;
   /** Full loads waiting because of the daily limit. */
   heldLoads: number;
+  /** Planned loads recorded as not hauled this month. */
+  missedLoads: number;
+  /** "Customer via Hauler", or empty when neither is set. */
+  route: string;
 }
 
 const STATUS_LABELS: Record<StockStatus, string> = {

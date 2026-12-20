@@ -148,9 +148,21 @@ warehouse neither runs short nor piles up. The plan runs continuously across
 months, and stock counts correct it as reality drifts from the plan.
 
 - **Products.** Each has an average production per working day, a load size
-  in **tons per load**, **bales per load** or both, an optional target stock to
-  keep on hand, an optional **max loads per day**, and the date its plan
-  starts (with an empty warehouse unless a count says otherwise).
+  in **tons per load**, **bales per load** or both, an optional **lbs per
+  bale**, an optional target stock to keep on hand, an optional **max loads
+  per day**, a **customer** and **hauler** for the load list, and the date its
+  plan starts (with an empty warehouse unless a count says otherwise).
+- **Bale weight.** With lbs per bale, a blank tons or bales per load is worked
+  out from the other (tons = bales x lbs / 2000), the same arithmetic as the
+  plant's Daily Inventory sheet; the blank field shows the derived value.
+- **Plant commodities.** **+ Add plant commodities** (in Product settings) adds
+  the 13 commodities from the Daily Inventory sheet - UBC, HDPE Color and
+  Natural, OCC, OCC #12, Mixed Paper, OP, PET, TIN, #5 Plastics, Mixed Rigid,
+  Post Office, Single Stream Bales - with their lbs per bale and tons per load,
+  and production in bales per day from the ONP-OCC Tracker's Loads tab (Mixed
+  Paper from the Inbound Tons sheets). Names already in use are skipped; OCC
+  #12, OP and Single Stream have no production figure yet. The values live in
+  [commodity-template.ts](src/app/loads/commodity-template.ts).
 - **Tons and bales.** Everything is planned in truckloads, so production,
   target and counts can each be given in tons or bales, as long as the product
   has a load size in that unit. A product with only bale figures works as well
@@ -169,8 +181,15 @@ months, and stock counts correct it as reality drifts from the plan.
 - **Stock counts.** The day panel also records the stock counted at the
   **end** of that day, per product, in tons or bales. The count replaces the
   projected stock, and every later day - into later months - is re-planned from
-  it. That is how missed loads are handled: count the warehouse, and the
-  extra stock is scheduled out on the following days.
+  it. Entering bales shows the tons and loads beside it, like the inventory
+  sheet's Tons and Total Loads columns. **Count today** (top of the page) opens
+  today's panel for every product.
+- **Loads hauled.** The day panel also takes the loads that actually left, per
+  product. A recorded number replaces the plan for that day - also on a weekend
+  or day off - so a missed truck leaves its stock for the next hauling day,
+  which catches up. Missed loads show as grey pips, in the product's stats and
+  on its warehouse card. **All went as planned** records the planned loads for
+  every product in one click.
 - **The rule** ([load-plan.ts](src/app/loads/load-plan.ts)). Each working day
   adds that day's production, then ships every full truckload above the target
   stock, up to the daily limit. Stock never drops below target, and unless the
@@ -186,8 +205,11 @@ months, and stock counts correct it as reality drifts from the plan.
 - **Views.** One product at a time, with a chart of end-of-day stock against
   the target (counted days marked) and a thin stock bar in each calendar day;
   or all products with total trucks per day. Trucks show as pips: filled for
-  loads leaving, hollow for loads the daily limit held back. **Download CSV**
-  exports the month for Excel.
+  loads leaving, hollow for loads the daily limit held back, grey for missed.
+  **Download CSV** exports the month for Excel. **Load list** exports planned
+  loads from today on, one row per truck, in the shipping planner sheet's
+  columns (P/L, Time, Hauler, Product, Customer, Shipping Date, Load ID,
+  Notes), ready to paste in; days with recorded hauls are left out.
 - **Colours.** Stock is blue, production teal and loads out orange everywhere
   (`--flow-*` in [styles.css](src/styles.css)); the three were checked for
   colour-blind and normal-vision separation against both light and dark cards.

@@ -146,8 +146,11 @@ select:focus-visible {
   border-color: var(--err-border);
 }
 
-.add-button {
-  align-self: flex-start;
+.add-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 /* --- calendar header ----------------------------------------------------------- */
@@ -512,7 +515,7 @@ select:focus-visible {
 /* --- day panel ------------------------------------------------------------------ */
 
 .day-panel {
-  width: min(32rem, calc(100vw - 2rem));
+  width: min(36rem, calc(100vw - 2rem));
   max-height: calc(100vh - 2rem);
   padding: 0;
   color: var(--text);
@@ -587,11 +590,24 @@ select:focus-visible {
   color: var(--text-muted);
 }
 
+.counts__head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+}
+
+/* Product | loads hauled | end-of-day count. */
 .count {
   display: grid;
-  grid-template-columns: 1fr minmax(9rem, 11rem) auto;
-  align-items: center;
+  grid-template-columns: 1fr 6rem minmax(10rem, 12rem);
+  align-items: start;
   gap: 0.5rem;
+}
+
+.count__field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
 }
 
 .count__info {
@@ -648,7 +664,7 @@ select:focus-visible {
   }
 
   .count {
-    grid-template-columns: 1fr auto;
+    grid-template-columns: 5.5rem 1fr;
   }
 
   .count__info {
@@ -657,6 +673,10 @@ select:focus-visible {
 }
 
 /* --- dashboard additions --------------------------------------------------------- */
+
+.toolbar__count {
+  margin-right: auto;
+}
 
 .toolbar {
   display: flex;
@@ -736,6 +756,11 @@ select:focus-visible {
   height: 9px;
   background: var(--flow-out);
   border-radius: 2px;
+}
+
+.pip--missed {
+  background: var(--text-muted);
+  opacity: 0.45;
 }
 
 .pip--held {

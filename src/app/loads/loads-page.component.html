@@ -37,6 +37,9 @@
     </section>
   } @else {
     <div class="toolbar">
+      @if (products().length) {
+        <button type="button" class="row-button toolbar__count" (click)="countToday()">Count today</button>
+      }
       <span class="status" [class.status--warn]="store.saveState() === 'failed' || store.saveState() === 'conflict'"
         role="status" aria-live="polite">{{ statusLabel() }}</span>
       <button type="button" class="link-button" (click)="store.lock()">Lock</button>
@@ -82,6 +85,8 @@
             <button type="button" [class.segmented--on]="unit() === 'bales'" [attr.aria-pressed]="unit() === 'bales'"
               (click)="unit.set('bales')">Bales</button>
           </div>
+          <button type="button" class="row-button" (click)="downloadLoadList()" [disabled]="!hasPlan()"
+            title="Planned loads as a list, in the shipping planner's columns">Load list</button>
           <button type="button" class="row-button" (click)="downloadCsv()" [disabled]="!hasPlan()">Download CSV</button>
         </div>
       </div>
@@ -116,6 +121,9 @@
           <div><dt>Avg loads / haul day</dt><dd>{{ formatAverage(pl.loads, pl.haulingDays) }}</dd></div>
           <div><dt>Opening stock</dt><dd>{{ formatStock(pl.openingLoads, pl.product) }}</dd></div>
           <div><dt>Month-end stock</dt><dd>{{ formatStock(pl.closingLoads, pl.product) }}</dd></div>
+          @if (pl.missedLoads) {
+            <div><dt>Missed loads</dt><dd>{{ pl.missedLoads }}</dd></div>
+          }
         </dl>
       } @else if (isAll() && readyPlans().length) {
         <dl class="stats">
@@ -188,10 +196,13 @@
                     } @else if (cell.day.working) {
                       <span class="day__loads">{{ cell.loads }}<span class="day__unit"> {{ cell.loads === 1 ? 'load' : 'loads' }}</span></span>
                       @if (cell.pips.length) {
-                        <span class="pips" aria-hidden="true">@for (pip of cell.pips; track $index) {<i class="pip" [class.pip--held]="pip === 'held'"></i>}@if (cell.morePips > 0) {<span class="pips__more">+{{ cell.morePips }}</span>}</span>
+                        <span class="pips" aria-hidden="true">@for (pip of cell.pips; track $index) {<i class="pip" [class.pip--held]="pip === 'held'" [class.pip--missed]="pip === 'missed'"></i>}@if (cell.morePips > 0) {<span class="pips__more">+{{ cell.morePips }}</span>}</span>
                       }
                     } @else if (!cell.day.overridden) {
                       <span class="day__meta">Off</span>
+                    }
+                    @if (cell.missed) {
+                      <span class="day__meta">{{ cell.missed }} missed</span>
                     }
                     @if (cell.stock !== null) {
                       <span class="day__meta">{{ cell.counted ? 'Counted' : 'Stock' }} {{ cell.stock }}</span>
@@ -230,7 +241,7 @@
         <p class="hint">
           Click a day to mark it working or off, or to record the stock counted at the end of that day.
           Weekend make-up days run production only (no haulers scheduled). Type directly in any date to add comments.
-          @if (hasPlan()) { <span class="legend"><i class="pip"></i> truck leaving &nbsp;<i class="pip pip--held"></i> held back by the daily limit</span> }
+          @if (hasPlan()) { <span class="legend"><i class="pip"></i> truck leaving &nbsp;<i class="pip pip--held"></i> held back by the daily limit &nbsp;<i class="pip pip--missed"></i> missed</span> }
         </p>
         @if (hasOverrides()) {
           <button type="button" class="link-button" (click)="resetMonth()">Reset days to Mon&ndash;Fri</button>
@@ -272,13 +283,18 @@
             </label>
             <label class="field">
               <span class="field__label">Tons per load</span>
-              <input type="text" inputmode="decimal" placeholder="e.g. 25" [value]="p.tonsPerLoad ?? ''"
+              <input type="text" inputmode="decimal" [placeholder]="derivedSize(p, 't') || 'e.g. 25'" [value]="p.tonsPerLoad ?? ''"
                 (input)="setNumber(p, 'tonsPerLoad', $event)" />
             </label>
             <label class="field">
               <span class="field__label">Bales per load</span>
-              <input type="text" inputmode="decimal" placeholder="e.g. 20" [value]="p.balesPerLoad ?? ''"
+              <input type="text" inputmode="decimal" [placeholder]="derivedSize(p, 'bales') || 'e.g. 20'" [value]="p.balesPerLoad ?? ''"
                 (input)="setNumber(p, 'balesPerLoad', $event)" />
+            </label>
+            <label class="field">
+              <span class="field__label">Lbs per bale</span>
+              <input type="text" inputmode="decimal" placeholder="e.g. 1431" [value]="p.lbsPerBale ?? ''"
+                (input)="setNumber(p, 'lbsPerBale', $event)" />
             </label>
             <label class="field">
               <span class="field__label">Target stock</span>
@@ -298,6 +314,14 @@
                 (input)="setNumber(p, 'maxLoadsPerDay', $event)" />
             </label>
             <label class="field">
+              <span class="field__label">Customer</span>
+              <input type="text" placeholder="Who buys it" [value]="p.customer" (input)="setText(p, 'customer', $event)" />
+            </label>
+            <label class="field">
+              <span class="field__label">Hauler</span>
+              <input type="text" placeholder="Who hauls it" [value]="p.hauler" (input)="setText(p, 'hauler', $event)" />
+            </label>
+            <label class="field">
               <span class="field__label">Plan starts</span>
               <input type="date" [value]="p.since" (change)="setSince(p, $event)" />
             </label>
@@ -311,13 +335,21 @@
         <p class="hint">Add a product with its average production per day and its load size, in tons, bales or both.</p>
       }
 
-      <button type="button" class="row-button add-button" (click)="addProduct()">+ Add product</button>
+      <div class="add-row">
+        <button type="button" class="row-button" (click)="addProduct()">+ Add product</button>
+        <button type="button" class="row-button" (click)="addCommodities()"
+          title="UBC, HDPE, OCC, Mixed Paper, PET, TIN and the rest, with bale weights and load sizes from the daily inventory sheet">
+          + Add plant commodities
+        </button>
+        @if (commodityNote(); as note) { <span class="hint" role="status">{{ note }}</span> }
+      </div>
 
       @if (products().length) {
         <p class="hint">
           Each working day ships every full truckload above the target stock, up to the daily limit.
           Give production, target and counts in tons or bales &mdash; anything with a load size works.
-          The plan starts with an empty warehouse unless you record a stock count.
+          The plan starts with an empty warehouse unless you record a stock count. With lbs per bale,
+          a blank tons or bales per load is worked out from the other, as the daily inventory sheet does.
         </p>
       }
     </details>
@@ -361,7 +393,13 @@
 
         @if (od.entries.length) {
           <div class="counts">
-            <h3>Stock counted at end of day</h3>
+            <div class="counts__head">
+              <h3>Hauled and counted</h3>
+              @if (od.day.hauling) {
+                <button type="button" class="link-button" (click)="markAsPlanned(od.entries, od.day.date)"
+                  title="Record every product's planned loads as hauled">All went as planned</button>
+              }
+            </div>
             @for (e of od.entries; track e.product.id) {
               <div class="count">
                 <div class="count__info">
@@ -371,35 +409,46 @@
                       Plan not started
                     } @else {
                       @if (od.day.hauling) {
-                        {{ e.loads }} {{ e.loads === 1 ? 'load' : 'loads' }} planned
+                        {{ e.plannedLoads }} planned
                       } @else if (od.day.working) {
-                        Production only (no hauling)
+                        Production only
                       } @else {
                         Day off
                       }
-                      @if (e.stock && !e.count) { &middot; projected stock {{ e.stock }} }
+                      @if (e.stock && !e.count) { &middot; stock {{ e.stock }} }
                     }
                   </span>
                 </div>
-                @if (e.units.length) {
-                  <span class="combo">
-                    <input type="text" inputmode="decimal" placeholder="Count" [value]="e.count?.value ?? ''"
-                      (input)="setCount(e, od.day.date, $event)" [attr.aria-label]="e.product.name + ' counted stock'" />
-                    <select [value]="countUnit(e)" (change)="setCountUnit(e, od.day.date, $event)"
-                      [attr.aria-label]="e.product.name + ' count unit'">
-                      @for (u of e.units; track u) {
-                        <option [value]="u">{{ u }}</option>
-                      }
-                    </select>
-                  </span>
-                  @if (e.count) {
-                    <button type="button" class="link-button" (click)="clearCount(e, od.day.date)">Clear</button>
+                <label class="count__field">
+                  <span class="field__label">Loads hauled</span>
+                  <input type="text" inputmode="numeric" [placeholder]="e.planned ? e.plannedLoads : ''"
+                    [value]="e.actualLoads ?? ''" (input)="setHauled(e, od.day.date, $event)"
+                    [attr.aria-label]="e.product.name + ' loads hauled'" />
+                </label>
+                <div class="count__field">
+                  <span class="field__label">End-of-day count</span>
+                  @if (e.units.length) {
+                    <span class="combo">
+                      <input type="text" inputmode="decimal" placeholder="Count" [value]="e.count?.value ?? ''"
+                        (input)="setCount(e, od.day.date, $event)" [attr.aria-label]="e.product.name + ' counted stock'" />
+                      <select [value]="countUnit(e)" (change)="setCountUnit(e, od.day.date, $event)"
+                        [attr.aria-label]="e.product.name + ' count unit'">
+                        @for (u of e.units; track u) {
+                          <option [value]="u">{{ u }}</option>
+                        }
+                      </select>
+                    </span>
+                    @if (e.countEquivalent) { <span class="count__meta">{{ e.countEquivalent }}</span> }
+                  } @else {
+                    <span class="count__meta">Needs a load size first.</span>
                   }
-                } @else {
-                  <span class="count__meta">Enter tons or bales per load first.</span>
-                }
+                </div>
               </div>
             }
+            <p class="count__meta">
+              Leave "Loads hauled" blank to keep the plan. A number replaces it for that day, and any shortfall
+              is carried into the next hauling day. Clearing a box removes that entry.
+            </p>
           </div>
         } @else {
           <p class="hint">Add a product to record stock counts.</p>

@@ -1,6 +1,7 @@
 import { Injectable, computed, effect, inject, signal, untracked } from '@angular/core';
 import { AccessService, UnauthorizedError, keyHeader } from '../access.service';
 import { readJson } from '../http';
+import { PLANT_COMMODITIES } from './commodity-template';
 import {
   emptyPlannerData,
   isDefaultWorkingDay,
@@ -47,6 +48,7 @@ export class LoadPlanStore {
   readonly workingDays = computed(() => this.data().workingDays);
   readonly counts = computed(() => this.data().counts);
   readonly comments = computed(() => this.data().comments);
+  readonly hauled = computed(() => this.data().hauled);
 
   /** The password the data was loaded with; trails `access.key` while unlocking. */
   private key: string | null = null;
@@ -239,6 +241,9 @@ export class LoadPlanStore {
       balesPerLoad: null,
       targetStock: null,
       maxLoadsPerDay: null,
+      lbsPerBale: null,
+      customer: '',
+      hauler: '',
     };
     this.update((d) => ({ ...d, products: [...d.products, product] }));
     return product;
@@ -251,7 +256,8 @@ export class LoadPlanStore {
   removeProduct(id: string): void {
     this.update((d) => {
       const { [id]: _removed, ...counts } = d.counts;
-      return { ...d, products: d.products.filter((p) => p.id !== id), counts };
+      const { [id]: _removedHauls, ...hauled } = d.hauled;
+      return { ...d, products: d.products.filter((p) => p.id !== id), counts, hauled };
     });
   }
 
@@ -272,6 +278,40 @@ export class LoadPlanStore {
       if (quantity) forProduct[date] = quantity;
       else delete forProduct[date];
       return { ...d, counts: { ...d.counts, [productId]: forProduct } };
+    });
+  }
+
+  /**
+   * Adds the plant's commodities from the template, skipping any whose name
+   * is already in use. Returns how many were added.
+   */
+  addCommodities(year: number, month: number): number {
+    const taken = new Set(this.products().map((p) => p.name.trim().toLowerCase()));
+    const since = isoDate(year, month, 1);
+    const added: Product[] = PLANT_COMMODITIES.filter((c) => !taken.has(c.name.toLowerCase())).map((c) => ({
+      id: newId(),
+      name: c.name,
+      since,
+      production: c.balesPerDay === null ? null : { value: c.balesPerDay, unit: 'bales' },
+      tonsPerLoad: c.tonsPerLoad,
+      balesPerLoad: null,
+      lbsPerBale: c.lbsPerBale,
+      targetStock: null,
+      maxLoadsPerDay: null,
+      customer: '',
+      hauler: '',
+    }));
+    if (added.length) this.update((d) => ({ ...d, products: [...d.products, ...added] }));
+    return added.length;
+  }
+
+  /** Records (or, with null, clears) the loads a product actually hauled on a day. */
+  setHauled(productId: string, date: string, loads: number | null): void {
+    this.update((d) => {
+      const forProduct = { ...(d.hauled[productId] ?? {}) };
+      if (loads === null) delete forProduct[date];
+      else forProduct[date] = loads;
+      return { ...d, hauled: { ...d.hauled, [productId]: forProduct } };
     });
   }
 
@@ -299,10 +339,14 @@ function normalise(raw: unknown): PlannerData | null {
   }
   return {
     version: 2,
-    products: Array.isArray(plan.products) ? plan.products : [],
+    // Products saved before a field existed get its blank value.
+    products: Array.isArray(plan.products)
+      ? plan.products.map((p): Product => ({ lbsPerBale: null, customer: '', hauler: '', ...(p as Partial<Product>) }) as Product)
+      : [],
     workingDays: plan.workingDays && typeof plan.workingDays === 'object' ? plan.workingDays : {},
     counts: plan.counts && typeof plan.counts === 'object' ? plan.counts : {},
     comments,
+    hauled: plan.hauled && typeof plan.hauled === 'object' ? plan.hauled : {},
   };
 }
 
@@ -341,6 +385,9 @@ function readLegacy(): PlannerData | null {
         balesPerLoad: null,
         targetStock: target ? { value: target, unit: 't' } : null,
         maxLoadsPerDay: null,
+        lbsPerBale: null,
+        customer: '',
+        hauler: '',
       });
       if (p.openingTons) data.counts[p.id] = { [lastMonthEnd]: { value: p.openingTons, unit: 't' } };
     }

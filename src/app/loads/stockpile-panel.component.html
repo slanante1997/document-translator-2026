@@ -3,7 +3,10 @@
     <button type="button" class="tile" [class.tile--on]="t.id === selected()" [attr.aria-pressed]="t.id === selected()"
       (click)="pick.emit(t.id)">
       <span class="tile__head">
-        <span class="tile__name">{{ t.name }}</span>
+        <span class="tile__name">
+          {{ t.name }}
+          @if (t.route) { <span class="tile__route">{{ t.route }}</span> }
+        </span>
         <span class="status" [attr.data-status]="t.status">
           <svg viewBox="0 0 16 16" aria-hidden="true">
             @switch (t.status) {
@@ -62,6 +65,12 @@
         <span class="tile__foot">
           <strong>{{ t.loadsToday }}</strong> {{ t.loadsToday === 1 ? 'truck' : 'trucks' }} on {{ t.asOf }}
           @if (t.heldLoads) { &middot; {{ t.heldLoads }} waiting for the daily limit }
+        </span>
+      }
+      @if (t.missedLoads) {
+        <span class="tile__missed">
+          <i class="tile__missed-mark" aria-hidden="true"></i>
+          {{ t.missedLoads }} {{ t.missedLoads === 1 ? 'load' : 'loads' }} missed this month &mdash; caught up in the plan
         </span>
       }
     </button>

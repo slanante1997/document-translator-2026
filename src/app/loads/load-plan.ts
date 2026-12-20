@@ -37,10 +37,19 @@ export interface Product {
   production: Quantity | null;
   tonsPerLoad: number | null;
   balesPerLoad: number | null;
+  /**
+   * Average bale weight. With it, either load size can be worked out from the
+   * other (tons = bales x lbs / 2000), the way the daily inventory sheet does.
+   */
+  lbsPerBale: number | null;
   /** Stock to keep on hand; blank means none. */
   targetStock: Quantity | null;
   /** Most loads hauled in one day; blank means no limit. */
   maxLoadsPerDay: number | null;
+  /** Who usually buys it, for the load list. */
+  customer: string;
+  /** Who usually hauls it, for the load list. */
+  hauler: string;
 }
 
 /** Working days set by hand, keyed by ISO date. Anything absent follows Mon-Fri. */
@@ -52,6 +61,13 @@ export type StockCounts = Record<string, Record<string, Quantity>>;
 /** Free-form note attached to a calendar date, keyed by ISO date. */
 export type DayComments = Record<string, string>;
 
+/**
+ * Loads that actually left on a day, by product id, then ISO date. A recorded
+ * day uses this instead of the plan, so a missed truck carries its stock
+ * forward and the following days catch up.
+ */
+export type HauledLoads = Record<string, Record<string, number>>;
+
 /** Everything the planner saves. */
 export interface PlannerData {
   version: 2;
@@ -59,6 +75,7 @@ export interface PlannerData {
   workingDays: DayOverrides;
   counts: StockCounts;
   comments: DayComments;
+  hauled: HauledLoads;
 }
 
 export interface CalendarDay {
@@ -84,7 +101,14 @@ export interface DayPlan {
   working: boolean;
   /** True when haulers run on this day (false on days off and weekend make-up days). */
   hauling: boolean;
+  /** Loads leaving: the recorded number if there is one, otherwise the plan's. */
   loads: number;
+  /** What the rule would ship today, whether or not it happened. */
+  plannedLoads: number;
+  /** Loads recorded as actually hauled, or null if nobody has said. */
+  actualLoads: number | null;
+  /** Planned loads that did not leave (0 unless a smaller actual was recorded). */
+  missedLoads: number;
   /** Stock at the end of the day, in loads: the count if there is one. */
   closingLoads: number;
   /** The end-of-day stock is a count, not a projection. */
@@ -108,6 +132,8 @@ export interface ProductPlan {
   haulingDays: number;
   producedLoads: number;
   loads: number;
+  /** Planned loads that were recorded as not leaving, this month. */
+  missedLoads: number;
   openingLoads: number;
   closingLoads: number;
   minLoads: number;
@@ -123,7 +149,7 @@ const DAY_MS = 86_400_000;
 export const WEEKDAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export function emptyPlannerData(): PlannerData {
-  return { version: 2, products: [], workingDays: {}, counts: {}, comments: {} };
+  return { version: 2, products: [], workingDays: {}, counts: {}, comments: {}, hauled: {} };
 }
 
 // --- dates ------------------------------------------------------------------------
@@ -169,7 +195,19 @@ export function monthDays(year: number, month: number, overrides: DayOverrides):
 /** How big one load is in `unit`, or null if the product does not say. */
 export function loadSize(product: Product, unit: Unit): number | null {
   const size = unit === 't' ? product.tonsPerLoad : product.balesPerLoad;
-  return positive(size) ? size : null;
+  if (positive(size)) return size;
+  return derivedLoadSize(product, unit);
+}
+
+/**
+ * A load size worked out from the other one and the bale weight, or null if
+ * either is missing. Used only when the size itself is left blank.
+ */
+export function derivedLoadSize(product: Product, unit: Unit): number | null {
+  const lbs = product.lbsPerBale;
+  if (!positive(lbs)) return null;
+  if (unit === 't') return positive(product.balesPerLoad) ? (product.balesPerLoad * lbs) / 2000 : null;
+  return positive(product.tonsPerLoad) ? (product.tonsPerLoad * 2000) / lbs : null;
 }
 
 /** The units this product's quantities can be entered or shown in. */
@@ -196,8 +234,8 @@ export function missingInput(product: Product): string | null {
   if (!product.production || !(product.production.value > 0)) return 'Enter the average production per day.';
   if (loadSize(product, product.production.unit) === null) {
     return product.production.unit === 't'
-      ? 'Enter tons per load, or give production in bales.'
-      : 'Enter bales per load, or give production in tons.';
+      ? 'Enter tons per load (or bales per load and lbs per bale), or give production in bales.'
+      : 'Enter bales per load (or tons per load and lbs per bale), or give production in tons.';
   }
   return null;
 }
@@ -214,7 +252,9 @@ export function planProduct(
   counts: Record<string, Quantity> | undefined,
   overrides: DayOverrides,
   year: number,
-  month: number
+  month: number,
+  /** Loads recorded as actually hauled, by ISO date. */
+  hauled: Record<string, number> = {}
 ): ProductPlan | null {
   if (missingInput(product)) return null;
   const issues: string[] = [];
@@ -259,6 +299,9 @@ export function planProduct(
           working: false,
           hauling: false,
           loads: 0,
+          plannedLoads: 0,
+          actualLoads: null,
+          missedLoads: 0,
           closingLoads: 0,
           counted: false,
           capped: false,
@@ -272,21 +315,24 @@ export function planProduct(
     const working = overrides[date] ?? standard;
     // Weekend make-up days run production only; haulers are never scheduled on Sat/Sun.
     const hauling = working && standard;
-    let loads = 0;
+    const available = stock + (working ? perDay : 0);
+    let planned = 0;
     let held = 0;
-    if (working) {
-      const available = stock + perDay;
-      if (hauling) {
-        const full = Math.max(0, Math.floor(available - target + EPSILON));
-        loads = Math.min(full, cap);
-        held = full - loads;
-        // Snap rounding dust (60/25 - 2.4 is not exactly 0) so it never shows as "-0".
-        stock = Math.max(0, available - loads);
-      } else {
-        stock = available;
-      }
-      if (stock < EPSILON) stock = 0;
+    if (hauling) {
+      const full = Math.max(0, Math.floor(available - target + EPSILON));
+      planned = Math.min(full, cap);
+      held = full - planned;
     }
+
+    // A recorded haul replaces the plan, on any day: a truck can still come on
+    // a weekend or a day off, and a missed one leaves its stock for tomorrow.
+    const recorded = hauled[date];
+    const actual = typeof recorded === 'number' && recorded >= 0 ? recorded : null;
+    const loads = actual ?? planned;
+    if (actual !== null) held = 0;
+    // Snap rounding dust (60/25 - 2.4 is not exactly 0) so it never shows as "-0".
+    stock = Math.max(0, available - loads);
+    if (stock < EPSILON) stock = 0;
 
     const count = counted.get(date);
     if (count !== undefined) stock = count;
@@ -298,6 +344,9 @@ export function planProduct(
         working,
         hauling,
         loads,
+        plannedLoads: planned,
+        actualLoads: actual,
+        missedLoads: actual === null ? 0 : Math.max(0, planned - actual),
         closingLoads: stock,
         counted: count !== undefined,
         capped: held > 0,
@@ -317,6 +366,7 @@ export function planProduct(
     haulingDays: live.filter((d) => d.hauling).length,
     producedLoads: live.filter((d) => d.working).length * perDay,
     loads: live.reduce((sum, d) => sum + d.loads, 0),
+    missedLoads: live.reduce((sum, d) => sum + d.missedLoads, 0),
     openingLoads,
     closingLoads: closing.length ? closing[closing.length - 1] : 0,
     minLoads: closing.length ? Math.min(openingLoads, ...closing) : 0,
@@ -357,6 +407,29 @@ export function planCsv(
     return row;
   });
 
+  return [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
+}
+
+/**
+ * Planned loads as a list, one row per truck, in the column order of the
+ * plant's shipping planner sheet (P/L, Time, Hauler, Product, Customer,
+ * Shipping Date, Load ID, Notes) so rows can be pasted straight in. P/L, Time
+ * and Load ID are left for the booking to fill. Days before `from` and days
+ * with hauls already recorded are skipped - those are history, not plans.
+ */
+export function loadListCsv(plans: ProductPlan[], from: string, comments: DayComments = {}): string {
+  const rows: Array<Array<string | number>> = [];
+  for (const plan of plans) {
+    for (const d of plan.days) {
+      if (!d.planned || d.date < from || d.actualLoads !== null) continue;
+      for (let i = 0; i < d.loads; i++) {
+        rows.push(['', '', plan.product.hauler, plan.product.name, plan.product.customer, d.date, '', comments[d.date] ?? '']);
+      }
+    }
+  }
+  // By date, then product, like the sheet.
+  rows.sort((a, b) => String(a[5]).localeCompare(String(b[5])) || String(a[3]).localeCompare(String(b[3])));
+  const header = ['P/L', 'TIME', 'Hauler', 'Product', 'Customer', 'Shipping Date', 'Load ID', 'Notes'];
   return [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
 }
 

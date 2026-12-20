@@ -160,6 +160,31 @@
   color: var(--text);
 }
 
+.tile__route {
+  display: block;
+  font-size: 0.75rem;
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+/* Missed loads: a grey truck pip as the mark, text stays in text colours. */
+.tile__missed {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.tile__missed-mark {
+  width: 9px;
+  height: 9px;
+  flex-shrink: 0;
+  background: var(--text-muted);
+  border-radius: 2px;
+  opacity: 0.55;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .meter__fill {
     transition: none;

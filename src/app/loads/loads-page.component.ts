@@ -10,12 +10,15 @@ import {
 } from '@angular/core';
 import {
   WEEKDAY_NAMES,
+  derivedLoadSize,
   fromLoads,
   isoDate,
+  loadListCsv,
   missingInput,
   monthDays,
   planCsv,
   planProduct,
+  toLoads,
   unitsFor,
   type CalendarDay,
   type Product,
@@ -46,7 +49,8 @@ const STATUS_LABELS: Record<SaveState, string> = {
   conflict: 'Not saved',
 };
 
-type NumberField = 'tonsPerLoad' | 'balesPerLoad' | 'maxLoadsPerDay';
+type NumberField = 'tonsPerLoad' | 'balesPerLoad' | 'lbsPerBale' | 'maxLoadsPerDay';
+type TextField = 'customer' | 'hauler';
 type QuantityField = 'production' | 'targetStock';
 
 interface Cell {
@@ -66,8 +70,10 @@ interface Cell {
   comment: string;
   /** Per-product loads; only in the all-products view. */
   breakdown: Array<{ name: string; loads: number }>;
-  /** Truck pips: filled for loads leaving, hollow for loads the limit held back. */
-  pips: Array<'out' | 'held'>;
+  /** Loads planned but recorded as not hauled. */
+  missed: number;
+  /** Truck pips: filled for loads leaving, hollow for loads the limit held back, grey for missed. */
+  pips: Array<'out' | 'held' | 'missed'>;
   morePips: number;
   /** End-of-day stock along the product's meter scale, 0-100; null in the all view. */
   stockPct: number | null;
@@ -78,9 +84,14 @@ interface DayEntry {
   product: Product;
   units: Unit[];
   planned: boolean;
-  loads: number;
+  /** What the plan would ship today, before any recorded haul. */
+  plannedLoads: number;
+  /** Loads recorded as hauled, or null. */
+  actualLoads: number | null;
   stock: string | null;
   count: Quantity | null;
+  /** The count restated in the other unit and in loads, e.g. "= 260.3 t · 8.6 loads". */
+  countEquivalent: string | null;
 }
 
 const wholeNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
@@ -131,11 +142,14 @@ export class LoadsPageComponent {
   /** Plans by product id; null for a product still missing its rates. */
   readonly plans = computed(() => {
     const counts = this.store.counts();
+    const hauled = this.store.hauled();
     const overrides = this.store.workingDays();
     const year = this.year();
     const month = this.month();
     return new Map(
-      this.products().map((p) => [p.id, planProduct(p, counts[p.id], overrides, year, month)] as const)
+      this.products().map(
+        (p) => [p.id, planProduct(p, counts[p.id], overrides, year, month, hauled[p.id])] as const
+      )
     );
   });
 
@@ -168,10 +182,12 @@ export class LoadsPageComponent {
         .filter((b) => b.loads > 0);
       const loads = d ? d.loads : breakdown.reduce((sum, b) => sum + b.loads, 0);
       const held = d ? d.heldLoads : all.reduce((sum, p) => sum + p.days[i].heldLoads, 0);
-      const pips: Array<'out' | 'held'> = [
+      const missed = d ? d.missedLoads : all.reduce((sum, p) => sum + p.days[i].missedLoads, 0);
+      const pips: Array<'out' | 'held' | 'missed'> = [
         ...Array<'out'>(Math.min(loads, MAX_PIPS)).fill('out'),
-        ...Array<'held'>(Math.max(0, Math.min(held, MAX_PIPS - loads))).fill('held'),
+        ...Array<'missed'>(Math.max(0, Math.min(missed, MAX_PIPS - loads))).fill('missed'),
       ];
+      pips.push(...Array<'held'>(Math.max(0, Math.min(held, MAX_PIPS - pips.length))).fill('held'));
       cells.push({
         day,
         isToday: day.date === this.todayIso,
@@ -184,7 +200,8 @@ export class LoadsPageComponent {
         comment: comments[day.date] ?? '',
         breakdown,
         pips,
-        morePips: loads + held - pips.length,
+        missed,
+        morePips: loads + missed + held - pips.length,
         stockPct: d?.planned ? pct(d.closingLoads, scaleMax) : null,
       });
     });
@@ -241,6 +258,8 @@ export class LoadsPageComponent {
         dayOff: d.planned && !d.working,
         productionOnly: d.planned && d.working && !d.hauling,
         heldLoads: d.planned ? d.heldLoads : 0,
+        missedLoads: plan.missedLoads,
+        route: [plan.product.customer, plan.product.hauler].filter(Boolean).join(' via '),
       };
     });
   });
@@ -280,13 +299,16 @@ export class LoadsPageComponent {
 
     const entries = shown.map((product): DayEntry => {
       const d = this.plans().get(product.id)?.days[i];
+      const count = this.store.counts()[product.id]?.[day.date] ?? null;
       return {
         product,
         units: unitsFor(product),
         planned: !!d?.planned,
-        loads: d?.loads ?? 0,
+        plannedLoads: d?.plannedLoads ?? 0,
+        actualLoads: d?.actualLoads ?? null,
         stock: d?.planned ? this.formatStock(d.closingLoads, product) : null,
-        count: this.store.counts()[product.id]?.[day.date] ?? null,
+        count,
+        countEquivalent: count ? this.equivalent(count, product) : null,
       };
     });
     const label = new Date(`${day.date}T12:00:00`).toLocaleDateString(undefined, {
@@ -384,6 +406,27 @@ export class LoadsPageComponent {
     this.store.setCount(entry.product.id, date, null);
   }
 
+  /** Blank goes back to the plan. Whole trucks only. */
+  setHauled(entry: DayEntry, date: string, event: Event): void {
+    const value = parseNumber((event.target as HTMLInputElement).value);
+    this.store.setHauled(entry.product.id, date, value === null ? null : Math.round(value));
+  }
+
+  /** Records that the day went exactly as planned, for every product shown that has no record yet. */
+  markAsPlanned(entries: DayEntry[], date: string): void {
+    for (const e of entries) {
+      if (e.planned && e.actualLoads === null) this.store.setHauled(e.product.id, date, e.plannedLoads);
+    }
+  }
+
+  /** Opens today in the day panel with every product, ready for the daily count. */
+  countToday(): void {
+    this.thisMonth();
+    this.selected.set('all');
+    const today = this.days().find((d) => d.date === this.todayIso);
+    if (today) this.openDayPanel(today);
+  }
+
   setComment(date: string, event: Event): void {
     this.store.setComment(date, (event.target as HTMLTextAreaElement).value);
   }
@@ -414,6 +457,27 @@ export class LoadsPageComponent {
     if (confirm(`Remove "${product.name}" and its stock counts from the planner?`)) {
       this.store.removeProduct(product.id);
     }
+  }
+
+  setText(product: Product, field: TextField, event: Event): void {
+    this.store.updateProduct(product.id, { [field]: (event.target as HTMLInputElement).value });
+  }
+
+  /** The load size this product would use for `unit` when its own field is blank. */
+  derivedSize(product: Product, unit: Unit): string {
+    const size = derivedLoadSize(product, unit);
+    return size === null ? '' : `≈ ${oneDecimal.format(size)} from weight`;
+  }
+
+  readonly commodityNote = signal<string | null>(null);
+
+  addCommodities(): void {
+    const added = this.store.addCommodities(this.year(), this.month());
+    this.commodityNote.set(
+      added
+        ? `Added ${added} ${added === 1 ? 'commodity' : 'commodities'}. Fill in production where it is blank.`
+        : 'Every commodity on the list is already here.'
+    );
   }
 
   rename(product: Product, event: Event): void {
@@ -477,20 +541,43 @@ export class LoadsPageComponent {
 
   // --- export ----------------------------------------------------------------------
 
+  /** Planned loads from today on (or the whole month, for another month) as a shipping list. */
+  downloadLoadList(): void {
+    const plans = this.isAll() ? this.readyPlans() : this.plan() ? [this.plan()!] : [];
+    if (!plans.length) return;
+    const from = this.isThisMonth() ? this.todayIso : this.days()[0].date;
+    const scope = this.isAll() ? 'All products' : plans[0].product.name;
+    this.saveCsv(loadListCsv(plans, from, this.store.comments()), `Load list ${from} - ${scope}`);
+  }
+
   downloadCsv(): void {
     const plans = this.isAll() ? this.readyPlans() : this.plan() ? [this.plan()!] : [];
     if (!plans.length) return;
 
     const scope = this.isAll() ? 'All products' : plans[0].product.name;
     const month = `${this.year()}-${String(this.month() + 1).padStart(2, '0')}`;
+    this.saveCsv(planCsv(this.days(), plans, this.unit(), this.store.comments()), `Loads ${month} - ${scope}`);
+  }
+
+  private saveCsv(csv: string, name: string): void {
     // The BOM makes Excel read the file as UTF-8 rather than the local code page.
-    const csv = '﻿' + planCsv(this.days(), plans, this.unit(), this.store.comments());
-    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
+    const blob = new Blob(['﻿' + csv], { type: 'text/csv;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = `Loads ${month} - ${scope.replace(/[\\/:*?"<>|]/g, '')}.csv`;
+    link.download = `${name.replace(/[\\/:*?"<>|]/g, '')}.csv`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  /** A quantity restated in the other unit and in loads, like the inventory sheet's Tons and Total Loads columns. */
+  private equivalent(q: Quantity, product: Product): string | null {
+    const loads = toLoads(q, product);
+    if (loads === null) return null;
+    const other = fromLoads(loads, product, q.unit === 't' ? 'bales' : 't');
+    const parts = other && other.unit !== q.unit ? [`${oneDecimal.format(other.value)} ${other.unit}`] : [];
+    parts.push(`${oneDecimal.format(loads)} ${loads === 1 ? 'load' : 'loads'}`);
+    return `= ${parts.join(' · ')}`;
   }
 
   // --- page lifecycle ----------------------------------------------------------------
