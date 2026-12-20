@@ -56,6 +56,8 @@
 
       @if (t.dayOff) {
         <span class="tile__foot">{{ t.asOf }} is a day off</span>
+      } @else if (t.productionOnly) {
+        <span class="tile__foot">{{ t.asOf }} is production only (no hauling)</span>
       } @else if (t.loadsToday !== null) {
         <span class="tile__foot">
           <strong>{{ t.loadsToday }}</strong> {{ t.loadsToday === 1 ? 'truck' : 'trucks' }} on {{ t.asOf }}

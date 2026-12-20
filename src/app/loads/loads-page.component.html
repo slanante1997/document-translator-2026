@@ -102,18 +102,34 @@
 
       @if (plan(); as pl) {
         <dl class="stats">
-          <div><dt>Working days</dt><dd>{{ pl.workingDays }}</dd></div>
+          <div>
+            <dt>Working days</dt>
+            <dd>
+              {{ pl.workingDays }}
+              @if (pl.workingDays !== pl.haulingDays) {
+                <span class="stats__sub">({{ pl.workingDays - pl.haulingDays }} make-up)</span>
+              }
+            </dd>
+          </div>
           <div><dt>Produced</dt><dd>{{ formatProduced(pl) }}</dd></div>
           <div><dt>Loads</dt><dd>{{ pl.loads }}</dd></div>
-          <div><dt>Avg loads / day</dt><dd>{{ formatAverage(pl.loads, pl.workingDays) }}</dd></div>
+          <div><dt>Avg loads / haul day</dt><dd>{{ formatAverage(pl.loads, pl.haulingDays) }}</dd></div>
           <div><dt>Opening stock</dt><dd>{{ formatStock(pl.openingLoads, pl.product) }}</dd></div>
           <div><dt>Month-end stock</dt><dd>{{ formatStock(pl.closingLoads, pl.product) }}</dd></div>
         </dl>
       } @else if (isAll() && readyPlans().length) {
         <dl class="stats">
-          <div><dt>Working days</dt><dd>{{ workingDays() }}</dd></div>
+          <div>
+            <dt>Working days</dt>
+            <dd>
+              {{ workingDays() }}
+              @if (workingDays() !== haulingDays()) {
+                <span class="stats__sub">({{ workingDays() - haulingDays() }} make-up)</span>
+              }
+            </dd>
+          </div>
           <div><dt>Loads</dt><dd>{{ totals().loads }}</dd></div>
-          <div><dt>Avg loads / day</dt><dd>{{ formatAverage(totals().loads, workingDays()) }}</dd></div>
+          <div><dt>Avg loads / haul day</dt><dd>{{ formatAverage(totals().loads, haulingDays()) }}</dd></div>
           <div><dt>Busiest day</dt><dd>{{ totals().busiest }} loads</dd></div>
         </dl>
       } @else if (selectedProduct()) {
@@ -137,49 +153,72 @@
         <div class="calendar__body">
           @for (cell of cells(); track $index) {
             @if (cell) {
-              <button
-                type="button"
+              <div
                 class="day"
                 [class.day--off]="!cell.day.working"
-                [class.day--extra]="cell.day.working && cell.day.overridden"
+                [class.day--extra]="cell.makeUp"
                 [class.day--holiday]="!cell.day.working && cell.day.overridden"
                 [class.day--today]="cell.isToday"
                 [class.day--counted]="cell.counted"
-                [attr.aria-label]="cell.day.date + (cell.day.working ? ', ' + cell.loads + ' loads' : ', day off') + (cell.counted ? ', stock counted' : '') + '. Open day.'"
-                (click)="openDayPanel(cell.day)"
               >
-                <span class="day__top">
-                  <span class="day__date">{{ cell.day.day }}</span>
-                  @if (cell.counted) {
-                    <span class="day__tag day__tag--count" title="Stock counted">Count</span>
-                  } @else if (cell.day.overridden) {
-                    <span class="day__tag">{{ cell.day.working ? 'Extra' : 'Off' }}</span>
-                  }
-                </span>
-                @if (cell.unplanned) {
-                  <span class="day__meta">Not started</span>
-                } @else if (hasPlan()) {
-                  @if (cell.day.working) {
-                    <span class="day__loads">{{ cell.loads }}<span class="day__unit"> {{ cell.loads === 1 ? 'load' : 'loads' }}</span></span>
-                    @if (cell.pips.length) {
-                      <span class="pips" aria-hidden="true">@for (pip of cell.pips; track $index) {<i class="pip" [class.pip--held]="pip === 'held'"></i>}@if (cell.morePips > 0) {<span class="pips__more">+{{ cell.morePips }}</span>}</span>
+                <button
+                  type="button"
+                  class="day__main"
+                  [attr.aria-label]="cell.day.date + (cell.makeUp ? ', make-up production day, no hauling' : cell.day.working ? ', ' + cell.loads + ' loads' : ', day off') + (cell.counted ? ', stock counted' : '') + '. Open day.'"
+                  (click)="openDayPanel(cell.day)"
+                >
+                  <span class="day__top">
+                    <span class="day__date">{{ cell.day.day }}</span>
+                    <span class="day__tags">
+                      @if (cell.makeUp) {
+                        <span class="day__tag day__tag--makeup" title="Weekend make-up day: production only, no hauling">Make-up</span>
+                      } @else if (cell.day.overridden) {
+                        <span class="day__tag">Off</span>
+                      }
+                      @if (cell.counted) {
+                        <span class="day__tag day__tag--count" title="Stock counted">Count</span>
+                      }
+                    </span>
+                  </span>
+                  @if (cell.unplanned) {
+                    <span class="day__meta">Not started</span>
+                  } @else if (hasPlan()) {
+                    @if (cell.makeUp) {
+                      <span class="day__meta day__meta--makeup">Production only</span>
+                    } @else if (cell.day.working) {
+                      <span class="day__loads">{{ cell.loads }}<span class="day__unit"> {{ cell.loads === 1 ? 'load' : 'loads' }}</span></span>
+                      @if (cell.pips.length) {
+                        <span class="pips" aria-hidden="true">@for (pip of cell.pips; track $index) {<i class="pip" [class.pip--held]="pip === 'held'"></i>}@if (cell.morePips > 0) {<span class="pips__more">+{{ cell.morePips }}</span>}</span>
+                      }
+                    } @else if (!cell.day.overridden) {
+                      <span class="day__meta">Off</span>
                     }
-                  } @else if (!cell.day.overridden) {
+                    @if (cell.stock !== null) {
+                      <span class="day__meta">{{ cell.counted ? 'Counted' : 'Stock' }} {{ cell.stock }}</span>
+                    }
+                    @if (cell.stockPct !== null) {
+                      <span class="day__bar" aria-hidden="true"><span [style.width.%]="cell.stockPct"></span></span>
+                    }
+                    @for (b of cell.breakdown; track b.name) {
+                      <span class="day__meta day__breakdown">{{ b.name }}: {{ b.loads }}</span>
+                    }
+                  } @else if (cell.makeUp) {
+                    <span class="day__meta day__meta--makeup">Production only</span>
+                  } @else if (!cell.day.working && !cell.day.overridden) {
                     <span class="day__meta">Off</span>
                   }
-                  @if (cell.stock !== null) {
-                    <span class="day__meta">{{ cell.counted ? 'Counted' : 'Stock' }} {{ cell.stock }}</span>
-                  }
-                  @if (cell.stockPct !== null) {
-                    <span class="day__bar" aria-hidden="true"><span [style.width.%]="cell.stockPct"></span></span>
-                  }
-                  @for (b of cell.breakdown; track b.name) {
-                    <span class="day__meta day__breakdown">{{ b.name }}: {{ b.loads }}</span>
-                  }
-                } @else if (!cell.day.working && !cell.day.overridden) {
-                  <span class="day__meta">Off</span>
-                }
-              </button>
+                </button>
+                <textarea
+                  class="day__comment"
+                  [class.day__comment--filled]="!!cell.comment"
+                  rows="2"
+                  placeholder="Comment…"
+                  [value]="cell.comment"
+                  (input)="setComment(cell.day.date, $event)"
+                  (blur)="trimComment(cell.day.date, $event)"
+                  [attr.aria-label]="'Comment for ' + cell.day.date"
+                ></textarea>
+              </div>
             } @else {
               <span class="day day--blank" aria-hidden="true"></span>
             }
@@ -190,7 +229,7 @@
       <div class="calendar-foot">
         <p class="hint">
           Click a day to mark it working or off, or to record the stock counted at the end of that day.
-          Every later day is re-planned from a count, so missed loads are caught up.
+          Weekend make-up days run production only (no haulers scheduled). Type directly in any date to add comments.
           @if (hasPlan()) { <span class="legend"><i class="pip"></i> truck leaving &nbsp;<i class="pip pip--held"></i> held back by the daily limit</span> }
         </p>
         @if (hasOverrides()) {
@@ -198,6 +237,9 @@
         }
       </div>
     </section>
+
+    <!-- Excel Date-SN# extractor ------------------------------------------------- -->
+    <app-excel-extractor />
 
     <!-- Product settings --------------------------------------------------------- -->
     <details class="card settings" [open]="settingsOpen()">
@@ -296,7 +338,25 @@
 
         <label class="toggle">
           <input type="checkbox" [checked]="od.day.working" (change)="setWorking(od.day, $event)" />
-          <span>Working day &mdash; production runs and loads ship</span>
+          <span>
+            @if (od.day.weekend) {
+              Make-up production day &mdash; production runs, no haulers scheduled
+            } @else {
+              Working day &mdash; production runs and loads ship
+            }
+          </span>
+        </label>
+
+        <label class="field">
+          <span class="field__label">Comment</span>
+          <textarea
+            class="day-panel__comment"
+            rows="2"
+            placeholder="Add a note for this date…"
+            [value]="od.comment"
+            (input)="setComment(od.day.date, $event)"
+            (blur)="trimComment(od.day.date, $event)"
+          ></textarea>
         </label>
 
         @if (od.entries.length) {
@@ -310,7 +370,13 @@
                     @if (!e.planned) {
                       Plan not started
                     } @else {
-                      {{ od.day.working ? e.loads + (e.loads === 1 ? ' load' : ' loads') + ' planned' : 'Day off' }}
+                      @if (od.day.hauling) {
+                        {{ e.loads }} {{ e.loads === 1 ? 'load' : 'loads' }} planned
+                      } @else if (od.day.working) {
+                        Production only (no hauling)
+                      } @else {
+                        Day off
+                      }
                       @if (e.stock && !e.count) { &middot; projected stock {{ e.stock }} }
                     }
                   </span>

@@ -1,0 +1,87 @@
+<section class="card" aria-labelledby="extractor-title">
+  <div class="section-head">
+    <h2 id="extractor-title">Date&ndash;SN# extractor</h2>
+    <div class="section-head__actions">
+      @if (result().count > 0 || result().skipped > 0) {
+        <span class="status">
+          {{ result().count }} {{ result().count === 1 ? 'pair' : 'pairs' }}
+          @if (result().skipped > 0) { &middot; {{ result().skipped }} skipped }
+        </span>
+      }
+      @if (raw()) {
+        <button type="button" class="link-button" (click)="clear()">Clear</button>
+      }
+    </div>
+  </div>
+
+  <div class="extractor__grid">
+    <label class="extractor__pane">
+      <span class="extractor__label">Paste Excel columns (Date &amp; SN#)</span>
+      <textarea
+        class="extractor__input"
+        rows="5"
+        spellcheck="false"
+        placeholder="Paste rows copied from Excel, e.g.&#10;12/18/2026	10451&#10;12/19/2026	10452"
+        [value]="raw()"
+        (input)="onInput($event)"
+      ></textarea>
+    </label>
+
+    <div class="extractor__pane">
+      <div class="extractor__label-row">
+        <label for="extractor-output" class="extractor__label">Single-line output (date-SN#, date-SN#)</label>
+        <button
+          type="button"
+          class="copy-btn"
+          [class.copy-btn--done]="copied()"
+          [disabled]="!result().output"
+          (click)="copy(outputEl)"
+        >
+          @if (copied()) { Copied } @else { Copy line }
+        </button>
+      </div>
+      <textarea
+        #outputEl
+        id="extractor-output"
+        class="extractor__output"
+        rows="5"
+        readonly
+        placeholder="12/18/2026-10451, 12/19/2026-10452"
+        [value]="result().output"
+        (click)="outputEl.select()"
+      ></textarea>
+    </div>
+  </div>
+
+  @if (raw()) {
+    <div class="extractor__controls">
+      <label class="extractor__check">
+        <input type="checkbox" [checked]="skipHeader()" (change)="setSkipHeader($event)" />
+        <span>Skip first row (header)</span>
+      </label>
+
+      @if (result().columnCount > 2) {
+        <label class="extractor__col">
+          <span>Date</span>
+          <select [value]="dateCol()" (change)="setDateCol($event)">
+            @for (col of columns(); track col.index) {
+              <option [value]="col.index">{{ col.label }}</option>
+            }
+          </select>
+        </label>
+        <label class="extractor__col">
+          <span>SN#</span>
+          <select [value]="snCol()" (change)="setSnCol($event)">
+            @for (col of columns(); track col.index) {
+              <option [value]="col.index">{{ col.label }}</option>
+            }
+          </select>
+        </label>
+      } @else if (result().columnCount === 2) {
+        <button type="button" class="link-button" (click)="swapColumns()">
+          Swap columns ({{ dateCol() === 0 ? 'Date → SN#' : 'SN# → Date' }})
+        </button>
+      }
+    </div>
+  }
+</section>

@@ -9,6 +9,7 @@ export interface ChartPoint {
   value: number | null;
   loads: number;
   working: boolean;
+  hauling: boolean;
   counted: boolean;
 }
 

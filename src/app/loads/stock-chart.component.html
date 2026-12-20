@@ -38,7 +38,13 @@
           <strong>{{ tp.point.label }}</strong>
           @if (tp.stock) {
             <span>Stock {{ tp.stock }}@if (tp.point.counted) { (counted)}</span>
-            <span>{{ tp.point.working ? tp.point.loads + (tp.point.loads === 1 ? ' load' : ' loads') + ' out' : 'Day off' }}</span>
+            @if (tp.point.hauling) {
+              <span>{{ tp.point.loads }} {{ tp.point.loads === 1 ? 'load' : 'loads' }} out</span>
+            } @else if (tp.point.working) {
+              <span>Production only (no hauling)</span>
+            } @else {
+              <span>Day off</span>
+            }
           } @else {
             <span>Plan not started</span>
           }

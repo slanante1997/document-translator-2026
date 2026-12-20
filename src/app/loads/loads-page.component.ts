@@ -24,6 +24,7 @@ import {
   type Unit,
 } from './load-plan';
 import { FilesComponent } from '../files.component';
+import { ExcelExtractorComponent } from './excel-extractor.component';
 import { LoadPlanStore, type SaveState } from './load-plan.store';
 import { StockChartComponent, type ChartPoint } from './stock-chart.component';
 import { StockpilePanelComponent, type StockStatus, type StockTile } from './stockpile-panel.component';
@@ -59,6 +60,10 @@ interface Cell {
   capped: boolean;
   /** Before the product's plan starts. */
   unplanned: boolean;
+  /** Weekend working day: production runs, no haulers scheduled. */
+  makeUp: boolean;
+  /** Per-date user comment. */
+  comment: string;
   /** Per-product loads; only in the all-products view. */
   breakdown: Array<{ name: string; loads: number }>;
   /** Truck pips: filled for loads leaving, hollow for loads the limit held back. */
@@ -92,7 +97,7 @@ const oneDecimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }
  */
 @Component({
   selector: 'app-loads-page',
-  imports: [StockpilePanelComponent, StockChartComponent, FilesComponent],
+  imports: [StockpilePanelComponent, StockChartComponent, ExcelExtractorComponent, FilesComponent],
   templateUrl: './loads-page.component.html',
   styleUrl: './loads-page.component.css',
 })
@@ -152,6 +157,7 @@ export class LoadsPageComponent {
     const days = this.days();
     const plan = this.plan();
     const all = this.isAll() ? this.readyPlans() : [];
+    const comments = this.store.comments();
 
     const cells: Array<Cell | null> = Array(days[0].weekday).fill(null);
     const scaleMax = plan ? meterScale(plan) : 1;
@@ -174,6 +180,8 @@ export class LoadsPageComponent {
         counted: d ? d.counted : all.some((p) => p.days[i].counted),
         capped: held > 0,
         unplanned: d ? !d.planned : false,
+        makeUp: day.working && !day.hauling,
+        comment: comments[day.date] ?? '',
         breakdown,
         pips,
         morePips: loads + held - pips.length,
@@ -185,6 +193,7 @@ export class LoadsPageComponent {
   });
 
   readonly workingDays = computed(() => this.days().filter((d) => d.working).length);
+  readonly haulingDays = computed(() => this.days().filter((d) => d.hauling).length);
 
   /** Totals for the all-products view. */
   readonly totals = computed(() => {
@@ -213,7 +222,7 @@ export class LoadsPageComponent {
       const d = plan.days[i];
       const stock = d.planned ? d.closingLoads : 0;
       const scaleMax = meterScale(plan);
-      const hauled = plan.workingDays ? plan.loads / plan.workingDays : 0;
+      const hauled = plan.haulingDays ? plan.loads / plan.haulingDays : 0;
       const flowMax = Math.max(plan.perDayLoads, hauled) * 1.1 || 1;
       return {
         id: plan.product.id,
@@ -230,6 +239,7 @@ export class LoadsPageComponent {
         hauledPct: pct(hauled, flowMax),
         loadsToday: d.planned ? d.loads : null,
         dayOff: d.planned && !d.working,
+        productionOnly: d.planned && d.working && !d.hauling,
         heldLoads: d.planned ? d.heldLoads : 0,
       };
     });
@@ -249,6 +259,7 @@ export class LoadsPageComponent {
         value: q ? q.value : null,
         loads: d.loads,
         working: d.working,
+        hauling: d.hauling,
         counted: d.counted,
       };
     });
@@ -284,7 +295,7 @@ export class LoadsPageComponent {
       day: 'numeric',
       year: 'numeric',
     });
-    return { day, label, entries };
+    return { day, label, entries, comment: this.store.comments()[day.date] ?? '' };
   });
 
   constructor() {
@@ -371,6 +382,15 @@ export class LoadsPageComponent {
 
   clearCount(entry: DayEntry, date: string): void {
     this.store.setCount(entry.product.id, date, null);
+  }
+
+  setComment(date: string, event: Event): void {
+    this.store.setComment(date, (event.target as HTMLTextAreaElement).value);
+  }
+
+  trimComment(date: string, event: Event): void {
+    const value = (event.target as HTMLTextAreaElement).value;
+    if (!value.trim()) this.store.setComment(date, '');
   }
 
   /** A unit picked before any value was typed. */
@@ -464,7 +484,7 @@ export class LoadsPageComponent {
     const scope = this.isAll() ? 'All products' : plans[0].product.name;
     const month = `${this.year()}-${String(this.month() + 1).padStart(2, '0')}`;
     // The BOM makes Excel read the file as UTF-8 rather than the local code page.
-    const csv = '﻿' + planCsv(this.days(), plans, this.unit());
+    const csv = '﻿' + planCsv(this.days(), plans, this.unit(), this.store.comments());
     const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;

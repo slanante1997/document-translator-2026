@@ -22,6 +22,8 @@ export interface StockTile {
   loadsToday: number | null;
   /** The as-of day is not a working day. */
   dayOff: boolean;
+  /** The as-of day is a weekend make-up day (production only, no hauling). */
+  productionOnly: boolean;
   /** Full loads waiting because of the daily limit. */
   heldLoads: number;
 }

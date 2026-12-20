@@ -46,6 +46,7 @@ export class LoadPlanStore {
   readonly products = computed(() => this.data().products);
   readonly workingDays = computed(() => this.data().workingDays);
   readonly counts = computed(() => this.data().counts);
+  readonly comments = computed(() => this.data().comments);
 
   /** The password the data was loaded with; trails `access.key` while unlocking. */
   private key: string | null = null;
@@ -273,6 +274,17 @@ export class LoadPlanStore {
       return { ...d, counts: { ...d.counts, [productId]: forProduct } };
     });
   }
+
+  /** Sets (or, with empty string, clears) the free-form comment for a calendar date. */
+  setComment(date: string, text: string): void {
+    if ((this.data().comments[date] ?? '') === text) return;
+    this.update((d) => {
+      const comments = { ...d.comments };
+      if (text) comments[date] = text;
+      else delete comments[date];
+      return { ...d, comments };
+    });
+  }
 }
 
 /** Accepts a stored plan if it has the expected shape, filling any gaps. */
@@ -280,11 +292,17 @@ function normalise(raw: unknown): PlannerData | null {
   if (!raw || typeof raw !== 'object') return null;
   const plan = raw as Partial<PlannerData>;
   if (plan.version !== 2) return null;
+  const rawComments = plan.comments && typeof plan.comments === 'object' ? plan.comments : {};
+  const comments: Record<string, string> = {};
+  for (const [date, value] of Object.entries(rawComments)) {
+    if (typeof value === 'string' && value) comments[date] = value;
+  }
   return {
     version: 2,
     products: Array.isArray(plan.products) ? plan.products : [],
     workingDays: plan.workingDays && typeof plan.workingDays === 'object' ? plan.workingDays : {},
     counts: plan.counts && typeof plan.counts === 'object' ? plan.counts : {},
+    comments,
   };
 }
 

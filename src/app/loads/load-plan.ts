@@ -7,11 +7,14 @@
  * both two loads. So a product with only tonnage figures, only bale counts, or
  * both, plans the same way, and the two units can be mixed freely.
  *
- * The rule: on every working day the plant produces its daily average, then
- * every full truckload above the target stock ships, up to the optional daily
- * limit. Stock therefore never falls below target and, unless the limit holds
- * loads back, never sits more than one load above it. Loads come out as evenly
- * as whole trucks allow: 60 t/day in 25 t loads ships 2, 2, 3, 2, 3, ...
+ * The rule: on every working day the plant produces its daily average. On
+ * weekday working days (Mon-Fri), every full truckload above the target stock
+ * ships, up to the optional daily limit. Weekend make-up days (Sat-Sun marked
+ * working) run production only — no haulers are scheduled, so the stock
+ * produced waits for the next weekday shipping day. Stock therefore never falls
+ * below target and, unless the limit or a weekend make-up day holds stock,
+ * never sits more than one load above it. Loads come out as evenly as whole
+ * trucks allow: 60 t/day in 25 t loads ships 2, 2, 3, 2, 3, ...
  *
  * The plan runs continuously from the product's start date, across months.
  * A stock count replaces the projected stock at the end of its day, and every
@@ -46,12 +49,16 @@ export type DayOverrides = Record<string, boolean>;
 /** Counted stock at the end of a day, by product id, then ISO date. */
 export type StockCounts = Record<string, Record<string, Quantity>>;
 
+/** Free-form note attached to a calendar date, keyed by ISO date. */
+export type DayComments = Record<string, string>;
+
 /** Everything the planner saves. */
 export interface PlannerData {
   version: 2;
   products: Product[];
   workingDays: DayOverrides;
   counts: StockCounts;
+  comments: DayComments;
 }
 
 export interface CalendarDay {
@@ -60,7 +67,12 @@ export interface CalendarDay {
   day: number;
   /** 0 = Monday ... 6 = Sunday. */
   weekday: number;
+  /** True on Saturday and Sunday. */
+  weekend: boolean;
+  /** True when the plant produces on this day (Mon-Fri by default, or overridden). */
   working: boolean;
+  /** True when haulers run (weekday working days only; never on weekend make-up days). */
+  hauling: boolean;
   /** True when `working` differs from the Mon-Fri default. */
   overridden: boolean;
 }
@@ -70,6 +82,8 @@ export interface DayPlan {
   /** False before the product's plan starts. */
   planned: boolean;
   working: boolean;
+  /** True when haulers run on this day (false on days off and weekend make-up days). */
+  hauling: boolean;
   loads: number;
   /** Stock at the end of the day, in loads: the count if there is one. */
   closingLoads: number;
@@ -90,6 +104,8 @@ export interface ProductPlan {
   /** Target stock, in loads. */
   targetLoads: number;
   workingDays: number;
+  /** Working days on which haulers run (excludes weekend make-up days). */
+  haulingDays: number;
   producedLoads: number;
   loads: number;
   openingLoads: number;
@@ -107,7 +123,7 @@ const DAY_MS = 86_400_000;
 export const WEEKDAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 export function emptyPlannerData(): PlannerData {
-  return { version: 2, products: [], workingDays: {}, counts: {} };
+  return { version: 2, products: [], workingDays: {}, counts: {}, comments: {} };
 }
 
 // --- dates ------------------------------------------------------------------------
@@ -141,7 +157,9 @@ export function monthDays(year: number, month: number, overrides: DayOverrides):
     const weekday = weekdayOf(ms);
     const standard = isDefaultWorkingDay(weekday);
     const working = overrides[date] ?? standard;
-    days.push({ date, day, weekday, working, overridden: working !== standard });
+    const weekend = !standard;
+    const hauling = working && standard;
+    days.push({ date, day, weekday, weekend, working, hauling, overridden: working !== standard });
   }
   return days;
 }
@@ -234,21 +252,39 @@ export function planProduct(
     if (ms === monthStart) openingLoads = stock;
 
     if (ms < start) {
-      if (inMonth) days.push({ date, planned: false, working: false, loads: 0, closingLoads: 0, counted: false, capped: false, heldLoads: 0 });
+      if (inMonth) {
+        days.push({
+          date,
+          planned: false,
+          working: false,
+          hauling: false,
+          loads: 0,
+          closingLoads: 0,
+          counted: false,
+          capped: false,
+          heldLoads: 0,
+        });
+      }
       continue;
     }
 
     const standard = isDefaultWorkingDay(weekdayOf(ms));
     const working = overrides[date] ?? standard;
+    // Weekend make-up days run production only; haulers are never scheduled on Sat/Sun.
+    const hauling = working && standard;
     let loads = 0;
     let held = 0;
     if (working) {
       const available = stock + perDay;
-      const full = Math.max(0, Math.floor(available - target + EPSILON));
-      loads = Math.min(full, cap);
-      held = full - loads;
-      // Snap rounding dust (60/25 - 2.4 is not exactly 0) so it never shows as "-0".
-      stock = Math.max(0, available - loads);
+      if (hauling) {
+        const full = Math.max(0, Math.floor(available - target + EPSILON));
+        loads = Math.min(full, cap);
+        held = full - loads;
+        // Snap rounding dust (60/25 - 2.4 is not exactly 0) so it never shows as "-0".
+        stock = Math.max(0, available - loads);
+      } else {
+        stock = available;
+      }
       if (stock < EPSILON) stock = 0;
     }
 
@@ -256,7 +292,17 @@ export function planProduct(
     if (count !== undefined) stock = count;
 
     if (inMonth) {
-      days.push({ date, planned: true, working, loads, closingLoads: stock, counted: count !== undefined, capped: held > 0, heldLoads: held });
+      days.push({
+        date,
+        planned: true,
+        working,
+        hauling,
+        loads,
+        closingLoads: stock,
+        counted: count !== undefined,
+        capped: held > 0,
+        heldLoads: held,
+      });
     }
   }
 
@@ -268,6 +314,7 @@ export function planProduct(
     targetLoads: target,
     days,
     workingDays: live.filter((d) => d.working).length,
+    haulingDays: live.filter((d) => d.hauling).length,
     producedLoads: live.filter((d) => d.working).length * perDay,
     loads: live.reduce((sum, d) => sum + d.loads, 0),
     openingLoads,
@@ -279,16 +326,22 @@ export function planProduct(
 }
 
 /** The month as CSV, one row per day, for Excel. Stock is shown in `unit` where possible. */
-export function planCsv(days: CalendarDay[], plans: ProductPlan[], unit: Unit): string {
+export function planCsv(
+  days: CalendarDay[],
+  plans: ProductPlan[],
+  unit: Unit,
+  comments: DayComments = {}
+): string {
   const header = ['Date', 'Day', 'Working'];
   for (const plan of plans) {
     const shown = fromLoads(0, plan.product, unit)?.unit ?? unit;
     header.push(`${plan.product.name} loads`, `${plan.product.name} stock (${shown})`, `${plan.product.name} counted`);
   }
-  header.push('Total loads');
+  header.push('Total loads', 'Comment');
 
   const rows = days.map((day, i) => {
-    const row: Array<string | number> = [day.date, WEEKDAY_NAMES[day.weekday], day.working ? 'Yes' : 'No'];
+    const workingLabel = day.working ? (day.hauling ? 'Yes' : 'Make-up (prod only)') : 'No';
+    const row: Array<string | number> = [day.date, WEEKDAY_NAMES[day.weekday], workingLabel];
     let total = 0;
     for (const plan of plans) {
       const d = plan.days[i];
@@ -300,7 +353,7 @@ export function planCsv(days: CalendarDay[], plans: ProductPlan[], unit: Unit): 
       row.push(d.loads, stock ? Math.round(stock.value * 10) / 10 : '', d.counted ? 'Yes' : '');
       total += d.loads;
     }
-    row.push(total);
+    row.push(total, comments[day.date] ?? '');
     return row;
   });
 

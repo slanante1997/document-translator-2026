@@ -156,8 +156,16 @@ months, and stock counts correct it as reality drifts from the plan.
   has a load size in that unit. A product with only bale figures works as well
   as one with only tonnage. The Tons / Bales switch picks how stock is shown.
 - **Working days.** Monday to Friday by default. Clicking a day opens the day
-  panel, where it can be switched between working and off, for weekend shifts
-  and weekday holidays. Working days are shared by all products.
+  panel, where it can be switched between working and off, for weekend make-up
+  shifts and weekday holidays. Weekend make-up days run production only — no
+  haulers are scheduled on Saturdays or Sundays, so the stock produced waits
+  for the next weekday hauling day. Working days are shared by all products.
+- **Date comments.** Each calendar date includes an inline comment field (also
+  editable from the day panel) for shift notes or reminders, saved with the
+  plan and included in the CSV export.
+- **Date–SN# extractor.** A separate paste box on the Load planner page accepts
+  copied Excel rows and columns (dates and SN#s) and outputs a single-line
+  `date-SN#, date-SN#` string with one-click copy.
 - **Stock counts.** The day panel also records the stock counted at the
   **end** of that day, per product, in tons or bales. The count replaces the
   projected stock, and every later day - into later months - is re-planned from
