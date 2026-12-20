@@ -2,32 +2,57 @@
  * Load scheduling, as plain functions with no Angular in them, so the rules
  * are easy to read, test and grow.
  *
- * The rule: on every working day the plant produces a product's average daily
- * tonnage, then every full truckload above that day's target stock ships.
- * Stock therefore never falls below target (no shorts) and never sits more
- * than one load above it (no pile-up), and the loads come out as evenly as
- * whole trucks allow: 60 t/day in 25 t loads ships 2, 2, 3, 2, 3, ...
+ * Everything is worked out in truckloads. Tons and bales are both just ways of
+ * writing a quantity down: 50 t at 25 t/load and 40 bales at 20 bales/load are
+ * both two loads. So a product with only tonnage figures, only bale counts, or
+ * both, plans the same way, and the two units can be mixed freely.
  *
- * When the month-end target differs from the opening stock, the target moves
- * in a straight line across the month's working days, so a build-up or
- * draw-down is spread out instead of landing on day one.
+ * The rule: on every working day the plant produces its daily average, then
+ * every full truckload above the target stock ships, up to the optional daily
+ * limit. Stock therefore never falls below target and, unless the limit holds
+ * loads back, never sits more than one load above it. Loads come out as evenly
+ * as whole trucks allow: 60 t/day in 25 t loads ships 2, 2, 3, 2, 3, ...
+ *
+ * The plan runs continuously from the product's start date, across months.
+ * A stock count replaces the projected stock at the end of its day, and every
+ * later day is worked out from it - which is how missed loads get caught up.
  */
+
+export type Unit = 't' | 'bales';
+
+export interface Quantity {
+  value: number;
+  unit: Unit;
+}
 
 export interface Product {
   id: string;
   name: string;
-  /** Average tons produced per working day. */
-  tonsPerDay: number | null;
-  /** Average tons hauled per truckload. */
+  /** ISO date the plan starts from, with an empty warehouse unless counted. */
+  since: string;
+  /** Average produced per working day. */
+  production: Quantity | null;
   tonsPerLoad: number | null;
-  /** Tons in the warehouse at the start of the month; blank means none. */
-  openingTons: number | null;
-  /** Tons to hold at month end; blank keeps the opening level. */
-  targetTons: number | null;
+  balesPerLoad: number | null;
+  /** Stock to keep on hand; blank means none. */
+  targetStock: Quantity | null;
+  /** Most loads hauled in one day; blank means no limit. */
+  maxLoadsPerDay: number | null;
 }
 
 /** Working days set by hand, keyed by ISO date. Anything absent follows Mon-Fri. */
 export type DayOverrides = Record<string, boolean>;
+
+/** Counted stock at the end of a day, by product id, then ISO date. */
+export type StockCounts = Record<string, Record<string, Quantity>>;
+
+/** Everything the planner saves. */
+export interface PlannerData {
+  version: 2;
+  products: Product[];
+  workingDays: DayOverrides;
+  counts: StockCounts;
+}
 
 export interface CalendarDay {
   /** ISO date, e.g. 2026-12-24. */
@@ -42,32 +67,58 @@ export interface CalendarDay {
 
 export interface DayPlan {
   date: string;
+  /** False before the product's plan starts. */
+  planned: boolean;
   working: boolean;
-  producedTons: number;
   loads: number;
-  shippedTons: number;
-  /** Stock left in the warehouse at the end of the day, after shipping. */
-  closingTons: number;
+  /** Stock at the end of the day, in loads: the count if there is one. */
+  closingLoads: number;
+  /** The end-of-day stock is a count, not a projection. */
+  counted: boolean;
+  /** The daily limit kept some full loads back today. */
+  capped: boolean;
 }
 
 export interface ProductPlan {
   product: Product;
+  /** One entry per day of the requested month. */
   days: DayPlan[];
   workingDays: number;
-  producedTons: number;
+  producedLoads: number;
   loads: number;
-  shippedTons: number;
-  openingTons: number;
-  closingTons: number;
-  minTons: number;
-  maxTons: number;
+  openingLoads: number;
+  closingLoads: number;
+  minLoads: number;
+  maxLoads: number;
+  /** Things the user should fix, e.g. a count in bales with no bales per load. */
+  issues: string[];
 }
 
 /** Guards against 74.99999 t counting as less than three 25 t loads. */
 const EPSILON = 1e-9;
+const DAY_MS = 86_400_000;
+
+export const WEEKDAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
+
+export function emptyPlannerData(): PlannerData {
+  return { version: 2, products: [], workingDays: {}, counts: {} };
+}
+
+// --- dates ------------------------------------------------------------------------
+// Dates are handled in UTC so daylight-saving changes never skip or repeat a day.
 
 export function isoDate(year: number, month: number, day: number): string {
-  return `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+  return new Date(Date.UTC(year, month, day)).toISOString().slice(0, 10);
+}
+
+function parseIso(date: string): number {
+  const [y, m, d] = date.split('-').map(Number);
+  return Date.UTC(y, m - 1, d);
+}
+
+/** 0 = Monday ... 6 = Sunday. */
+function weekdayOf(ms: number): number {
+  return (new Date(ms).getUTCDay() + 6) % 7;
 }
 
 export function isDefaultWorkingDay(weekday: number): boolean {
@@ -76,12 +127,12 @@ export function isDefaultWorkingDay(weekday: number): boolean {
 
 /** Every day of a month (0-based `month`), with working days resolved. */
 export function monthDays(year: number, month: number, overrides: DayOverrides): CalendarDay[] {
-  const count = new Date(year, month + 1, 0).getDate();
+  const count = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
   const days: CalendarDay[] = [];
   for (let day = 1; day <= count; day++) {
+    const ms = Date.UTC(year, month, day);
     const date = isoDate(year, month, day);
-    // getDay() is 0 = Sunday; shift so the week starts on Monday.
-    const weekday = (new Date(year, month, day).getDay() + 6) % 7;
+    const weekday = weekdayOf(ms);
     const standard = isDefaultWorkingDay(weekday);
     const working = overrides[date] ?? standard;
     days.push({ date, day, weekday, working, overridden: working !== standard });
@@ -89,68 +140,142 @@ export function monthDays(year: number, month: number, overrides: DayOverrides):
   return days;
 }
 
-/** A product needs both rates before it can be planned. */
-export function isPlannable(product: Product): boolean {
-  return positive(product.tonsPerDay) && positive(product.tonsPerLoad);
+// --- units ------------------------------------------------------------------------
+
+/** How big one load is in `unit`, or null if the product does not say. */
+export function loadSize(product: Product, unit: Unit): number | null {
+  const size = unit === 't' ? product.tonsPerLoad : product.balesPerLoad;
+  return positive(size) ? size : null;
 }
 
-/** Schedules one product over a month, or null if it is missing its rates. */
-export function planProduct(product: Product, days: CalendarDay[]): ProductPlan | null {
-  if (!isPlannable(product)) return null;
-  const perDay = product.tonsPerDay!;
-  const perLoad = product.tonsPerLoad!;
-  const opening = Math.max(0, product.openingTons ?? 0);
-  const target = Math.max(0, product.targetTons ?? opening);
+/** The units this product's quantities can be entered or shown in. */
+export function unitsFor(product: Product): Unit[] {
+  return (['t', 'bales'] as const).filter((u) => loadSize(product, u) !== null);
+}
 
-  const workingDays = days.filter((d) => d.working).length;
-  let stock = opening;
-  let worked = 0;
-  let minTons = opening;
-  let maxTons = opening;
+export function toLoads(quantity: Quantity, product: Product): number | null {
+  const size = loadSize(product, quantity.unit);
+  return size === null ? null : quantity.value / size;
+}
 
-  const planned = days.map((day): DayPlan => {
-    if (!day.working) {
-      return { date: day.date, working: false, producedTons: 0, loads: 0, shippedTons: 0, closingTons: stock };
+/** Converts loads to `unit`, falling back to the other unit if `unit` has no load size. */
+export function fromLoads(loads: number, product: Product, unit: Unit): Quantity | null {
+  for (const u of [unit, unit === 't' ? 'bales' : 't'] as const) {
+    const size = loadSize(product, u);
+    if (size !== null) return { value: loads * size, unit: u };
+  }
+  return null;
+}
+
+/** Why a product cannot be planned yet, or null if it can. */
+export function missingInput(product: Product): string | null {
+  if (!product.production || !(product.production.value > 0)) return 'Enter the average production per day.';
+  if (loadSize(product, product.production.unit) === null) {
+    return product.production.unit === 't'
+      ? 'Enter tons per load, or give production in bales.'
+      : 'Enter bales per load, or give production in tons.';
+  }
+  return null;
+}
+
+// --- planning ---------------------------------------------------------------------
+
+/**
+ * Schedules one product, running the plan from its start through the end of
+ * the requested month so that earlier counts carry forward. Returns null if
+ * the product is missing its rates.
+ */
+export function planProduct(
+  product: Product,
+  counts: Record<string, Quantity> | undefined,
+  overrides: DayOverrides,
+  year: number,
+  month: number
+): ProductPlan | null {
+  if (missingInput(product)) return null;
+  const issues: string[] = [];
+
+  const perDay = toLoads(product.production!, product)!;
+  let target = 0;
+  if (product.targetStock) {
+    const t = toLoads(product.targetStock, product);
+    if (t === null) issues.push(`Target stock is in ${product.targetStock.unit}, but there is no ${product.targetStock.unit} per load.`);
+    else target = Math.max(0, t);
+  }
+  const cap = positive(product.maxLoadsPerDay) ? Math.floor(product.maxLoadsPerDay!) : Infinity;
+
+  // Counts converted to loads, dropping any that cannot be.
+  const counted = new Map<string, number>();
+  for (const [date, q] of Object.entries(counts ?? {})) {
+    const loads = toLoads(q, product);
+    if (loads === null) issues.push(`The count on ${date} is in ${q.unit}, but there is no ${q.unit} per load.`);
+    else counted.set(date, Math.max(0, loads));
+  }
+
+  const monthStart = Date.UTC(year, month, 1);
+  const monthEnd = Date.UTC(year, month + 1, 0);
+  // Start at the earlier of the product's start and its first count.
+  const firstCount = [...counted.keys()].sort()[0];
+  const start = Math.min(parseIso(product.since), firstCount ? parseIso(firstCount) : Infinity);
+
+  const days: DayPlan[] = [];
+  let stock = 0;
+  let openingLoads = 0;
+
+  for (let ms = Math.min(start, monthStart); ms <= monthEnd; ms += DAY_MS) {
+    const date = new Date(ms).toISOString().slice(0, 10);
+    const inMonth = ms >= monthStart;
+    if (ms === monthStart) openingLoads = stock;
+
+    if (ms < start) {
+      if (inMonth) days.push({ date, planned: false, working: false, loads: 0, closingLoads: 0, counted: false, capped: false });
+      continue;
     }
 
-    worked++;
-    const targetToday = opening + ((target - opening) * worked) / workingDays;
-    const available = stock + perDay;
-    const loads = Math.max(0, Math.floor((available - targetToday) / perLoad + EPSILON));
-    stock = available - loads * perLoad;
-    minTons = Math.min(minTons, stock);
-    maxTons = Math.max(maxTons, stock);
+    const standard = isDefaultWorkingDay(weekdayOf(ms));
+    const working = overrides[date] ?? standard;
+    let loads = 0;
+    let capped = false;
+    if (working) {
+      const available = stock + perDay;
+      const full = Math.max(0, Math.floor(available - target + EPSILON));
+      loads = Math.min(full, cap);
+      capped = full > loads;
+      // Snap rounding dust (60/25 - 2.4 is not exactly 0) so it never shows as "-0".
+      stock = Math.max(0, available - loads);
+      if (stock < EPSILON) stock = 0;
+    }
 
-    return {
-      date: day.date,
-      working: true,
-      producedTons: perDay,
-      loads,
-      shippedTons: loads * perLoad,
-      closingTons: stock,
-    };
-  });
+    const count = counted.get(date);
+    if (count !== undefined) stock = count;
 
-  const loads = planned.reduce((sum, d) => sum + d.loads, 0);
+    if (inMonth) {
+      days.push({ date, planned: true, working, loads, closingLoads: stock, counted: count !== undefined, capped });
+    }
+  }
+
+  const live = days.filter((d) => d.planned);
+  const closing = live.map((d) => d.closingLoads);
   return {
     product,
-    days: planned,
-    workingDays,
-    producedTons: perDay * workingDays,
-    loads,
-    shippedTons: loads * perLoad,
-    openingTons: opening,
-    closingTons: stock,
-    minTons,
-    maxTons,
+    days,
+    workingDays: live.filter((d) => d.working).length,
+    producedLoads: live.filter((d) => d.working).length * perDay,
+    loads: live.reduce((sum, d) => sum + d.loads, 0),
+    openingLoads,
+    closingLoads: closing.length ? closing[closing.length - 1] : 0,
+    minLoads: closing.length ? Math.min(openingLoads, ...closing) : 0,
+    maxLoads: closing.length ? Math.max(openingLoads, ...closing) : 0,
+    issues,
   };
 }
 
-/** The month as CSV, one row per day, for Excel. */
-export function planCsv(days: CalendarDay[], plans: ProductPlan[]): string {
+/** The month as CSV, one row per day, for Excel. Stock is shown in `unit` where possible. */
+export function planCsv(days: CalendarDay[], plans: ProductPlan[], unit: Unit): string {
   const header = ['Date', 'Day', 'Working'];
   for (const plan of plans) {
-    header.push(`${plan.product.name} loads`, `${plan.product.name} stock (t)`);
+    const shown = fromLoads(0, plan.product, unit)?.unit ?? unit;
+    header.push(`${plan.product.name} loads`, `${plan.product.name} stock (${shown})`, `${plan.product.name} counted`);
   }
   header.push('Total loads');
 
@@ -159,7 +284,12 @@ export function planCsv(days: CalendarDay[], plans: ProductPlan[]): string {
     let total = 0;
     for (const plan of plans) {
       const d = plan.days[i];
-      row.push(d.loads, round(d.closingTons));
+      if (!d.planned) {
+        row.push('', '', '');
+        continue;
+      }
+      const stock = fromLoads(d.closingLoads, plan.product, unit);
+      row.push(d.loads, stock ? Math.round(stock.value * 10) / 10 : '', d.counted ? 'Yes' : '');
       total += d.loads;
     }
     row.push(total);
@@ -169,14 +299,8 @@ export function planCsv(days: CalendarDay[], plans: ProductPlan[]): string {
   return [header, ...rows].map((row) => row.map(csvCell).join(',')).join('\r\n');
 }
 
-export const WEEKDAY_NAMES = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
-
-function positive(n: number | null): boolean {
-  return n !== null && Number.isFinite(n) && n > 0;
-}
-
-function round(n: number): number {
-  return Math.round(n * 10) / 10;
+function positive(n: number | null | undefined): n is number {
+  return typeof n === 'number' && Number.isFinite(n) && n > 0;
 }
 
 function csvCell(value: string | number): string {

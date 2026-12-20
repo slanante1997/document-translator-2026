@@ -26,13 +26,14 @@
   font-size: 0.925rem;
 }
 
-.footnote {
-  text-align: center;
-  font-size: 0.75rem;
-  color: var(--text-muted);
+.narrow {
+  width: 100%;
+  max-width: 34rem;
+  margin: 0 auto;
 }
 
-input {
+input,
+select {
   width: 100%;
   min-width: 0;
   padding: 0.5rem 0.6rem;
@@ -44,44 +45,92 @@ input {
   border-radius: 8px;
 }
 
-input:focus-visible {
+input:focus-visible,
+select:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
 }
 
-/* --- products -------------------------------------------------------------- */
-
-.products {
+.conflict__actions {
   display: flex;
-  flex-direction: column;
-  gap: 0.5rem;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
 }
 
-.products__row {
-  display: grid;
-  grid-template-columns: minmax(9rem, 1.6fr) repeat(4, minmax(6rem, 1fr)) 2rem;
+.conflict__actions .link-button {
+  color: inherit;
+}
+
+/* --- products -------------------------------------------------------------- */
+
+.product {
+  margin: 0;
+  padding: 0.85rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.product__head {
+  display: flex;
   align-items: center;
   gap: 0.5rem;
 }
 
-.products__row--head {
-  font-size: 0.75rem;
+.product__name {
   font-weight: 600;
-  text-transform: uppercase;
-  letter-spacing: 0.05em;
-  color: var(--text-muted);
 }
 
-.cell {
+.fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr));
+  gap: 0.6rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
   min-width: 0;
 }
 
-/* Column headers carry the labels on wide screens; each cell does on phones. */
-.cell__label {
-  display: none;
+.field__label {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+/* A number with its unit picker attached. */
+.combo {
+  display: flex;
+  min-width: 0;
+}
+
+.combo input {
+  flex: 1;
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}
+
+.combo select {
+  width: auto;
+  flex-shrink: 0;
+  padding-inline: 0.4rem;
+  margin-left: -1px;
+  background: var(--surface-sunken);
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+
+.product__missing {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--err-text);
 }
 
 .remove {
+  flex-shrink: 0;
   width: 2rem;
   height: 2rem;
   font: inherit;
@@ -99,6 +148,10 @@ input:focus-visible {
   border-color: var(--err-border);
 }
 
+.add-button {
+  align-self: flex-start;
+}
+
 /* --- calendar header ----------------------------------------------------------- */
 
 .calendar-head {
@@ -107,6 +160,13 @@ input:focus-visible {
   align-items: center;
   justify-content: space-between;
   gap: 0.75rem;
+}
+
+.calendar-head__tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
 }
 
 .month-nav {
@@ -154,6 +214,32 @@ input:focus-visible {
 .row-button:disabled {
   opacity: 0.45;
   cursor: not-allowed;
+}
+
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.segmented button {
+  min-height: 1.75rem;
+  padding: 0 0.7rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.segmented button.segmented--on {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
 }
 
 .tabs {
@@ -266,6 +352,11 @@ input:focus-visible {
   border-color: var(--border-strong);
 }
 
+/* A counted day anchors everything after it. */
+.day--counted {
+  box-shadow: inset 3px 0 0 var(--kind-sheet);
+}
+
 .day--today .day__date {
   color: #fff;
   background: var(--accent);
@@ -302,6 +393,10 @@ input:focus-visible {
   color: var(--text-muted);
 }
 
+.day__tag--count {
+  color: var(--kind-sheet);
+}
+
 .day__loads {
   margin-top: auto;
   font-size: 1.375rem;
@@ -314,6 +409,12 @@ input:focus-visible {
   font-size: 0.75rem;
   font-weight: 500;
   color: var(--text-muted);
+}
+
+.day__capped {
+  margin-left: 0.2rem;
+  font-size: 0.875rem;
+  color: var(--kind-slides);
 }
 
 .day__meta {
@@ -333,37 +434,91 @@ input:focus-visible {
   gap: 0.5rem 1rem;
 }
 
+.legend {
+  color: var(--kind-slides);
+}
+
+/* --- day panel ------------------------------------------------------------------ */
+
+.day-panel {
+  width: min(32rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  padding: 0;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 20px 50px -12px rgb(0 0 0 / 0.35);
+}
+
+.day-panel::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+
+.day-panel__body {
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.day-panel h2 {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+
+.toggle {
+  display: flex;
+  align-items: center;
+  gap: 0.6rem;
+  font-size: 0.9rem;
+  cursor: pointer;
+}
+
+.toggle input {
+  width: 1.1rem;
+  height: 1.1rem;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.counts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.counts h3 {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.count {
+  display: grid;
+  grid-template-columns: 1fr minmax(9rem, 11rem) auto;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.count__info {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  font-size: 0.875rem;
+}
+
+.count__meta {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
 /* --- narrow screens ---------------------------------------------------------------- */
 
 @media (max-width: 48rem) {
-  .products__row--head {
-    display: none;
-  }
-
-  /* Each product becomes a small card with labelled fields. */
-  .products__row {
-    grid-template-columns: 1fr 1fr;
-    padding: 0.75rem;
-    border: 1px solid var(--border);
-    border-radius: 10px;
-  }
-
-  .products__row .cell:first-child {
-    grid-column: 1 / -1;
-  }
-
-  .cell__label {
-    display: block;
-    margin-bottom: 0.2rem;
-    font-size: 0.75rem;
-    color: var(--text-muted);
-  }
-
-  .cell--remove {
-    grid-column: 1 / -1;
-    justify-self: end;
-  }
-
   .day {
     min-height: 4.25rem;
     padding: 0.3rem;
@@ -377,6 +532,10 @@ input:focus-visible {
 }
 
 @media (max-width: 30rem) {
+  .fields {
+    grid-template-columns: 1fr 1fr;
+  }
+
   .calendar__row--head,
   .calendar__body {
     gap: 0.2rem;
@@ -388,5 +547,13 @@ input:focus-visible {
 
   .day__loads {
     font-size: 1.125rem;
+  }
+
+  .count {
+    grid-template-columns: 1fr auto;
+  }
+
+  .count__info {
+    grid-column: 1 / -1;
   }
 }

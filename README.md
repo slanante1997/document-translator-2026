@@ -141,26 +141,43 @@ screenshots or anything else, available from any device.
 
 ## Load planner
 
-A second page, at `/loads`, plans a month of truckloads out of the plant so
-the warehouse neither runs short nor piles up.
+A second page, at `/loads`, plans truckloads out of the plant so the
+warehouse neither runs short nor piles up. The plan runs continuously across
+months, and stock counts correct it as reality drifts from the plan.
 
-- **Products.** Each has an average tons produced per working day, an average
-  tons per truckload, an optional opening stock and an optional month-end
-  target (blank keeps the opening level).
-- **Working days.** Monday to Friday by default. Clicking a day flips it
-  between working and off, for weekend shifts and weekday holidays. Working
-  days are shared by all products; production runs on every working day.
+- **Products.** Each has an average production per working day, a load size
+  in **tons per load**, **bales per load** or both, an optional target stock to
+  keep on hand, an optional **max loads per day**, and the date its plan
+  starts (with an empty warehouse unless a count says otherwise).
+- **Tons and bales.** Everything is planned in truckloads, so production,
+  target and counts can each be given in tons or bales, as long as the product
+  has a load size in that unit. A product with only bale figures works as well
+  as one with only tonnage. The Tons / Bales switch picks how stock is shown.
+- **Working days.** Monday to Friday by default. Clicking a day opens the day
+  panel, where it can be switched between working and off, for weekend shifts
+  and weekday holidays. Working days are shared by all products.
+- **Stock counts.** The day panel also records the stock counted at the
+  **end** of that day, per product, in tons or bales. The count replaces the
+  projected stock, and every later day - into later months - is re-planned from
+  it. That is how missed loads are handled: count the warehouse, and the
+  extra stock is scheduled out on the following days.
 - **The rule** ([load-plan.ts](src/app/loads/load-plan.ts)). Each working day
   adds that day's production, then ships every full truckload above the target
-  stock. Stock never drops below target or sits more than one load above it,
-  and loads come out as evenly as whole trucks allow (60 t/day in 25 t loads
-  ships 2, 2, 3, 2, 3, ...). A target different from the opening stock is
-  approached in a straight line over the month's working days.
+  stock, up to the daily limit. Stock never drops below target, and unless the
+  limit holds loads back (marked **+** on the calendar) it never sits more than
+  one load above it. Loads come out as evenly as whole trucks allow (60 t/day
+  in 25 t loads ships 2, 2, 3, 2, 3, ...). Without a daily limit, a backlog is
+  cleared on the next working day; with one, it is spread out.
 - **Views.** One product at a time with its end-of-day stock, or all products
   with total trucks per day. **Download CSV** exports the month for Excel.
-- **Storage.** For now, products and day changes live in this browser's
-  `localStorage` (via [load-plan.store.ts](src/app/loads/load-plan.store.ts)),
-  so they do not follow you to another device.
+- **Storage.** The whole plan is one JSON blob, `plan.json`, in its own
+  container (`AZURE_PLANNER_CONTAINER`, default `planner`), created on the
+  first save. It goes through [netlify/functions/planner.mts](netlify/functions/planner.mts),
+  behind the notes password, and is the same on every device. Changes save
+  about 1.5 s after the last edit. Each save names the version it was based
+  on and Azure refuses it if the stored copy has moved on, so two devices
+  cannot silently overwrite each other; the page then asks which copy to keep.
+  Data from the first, browser-only version is imported on the first unlock.
 
 ---
 
@@ -170,7 +187,7 @@ the warehouse neither runs short nor piles up.
 | --- | --- |
 | [src/app/app.component.ts](src/app/app.component.ts) | The shell: nav bar and router outlet; routes are in [app.routes.ts](src/app/app.routes.ts) |
 | [src/app/home.component.ts](src/app/home.component.ts) | The documents page: file selection, language pickers, progress, result, plus Notes and Files |
-| [src/app/loads/](src/app/loads/) | The load planner page, its scheduling rule and its storage |
+| [src/app/loads/](src/app/loads/) | The load planner page, its scheduling rule and its synced storage |
 | [src/app/translation.service.ts](src/app/translation.service.ts) | Drives the upload → translate → poll → download pipeline |
 | [src/app/translation.models.ts](src/app/translation.models.ts) | Shared types, size and extension limits |
 | [src/app/notes.component.ts](src/app/notes.component.ts) | The Notes scratchpad: editor, paste/drop, autosave, conflicts |
@@ -178,10 +195,11 @@ the warehouse neither runs short nor piles up.
 | [src/app/files.component.ts](src/app/files.component.ts) | The Files section: upload queue, drop/paste, search, download, delete |
 | [src/app/files.service.ts](src/app/files.service.ts) | Calls the files endpoints and uploads to Blob Storage |
 | [src/app/access.service.ts](src/app/access.service.ts) | The shared password that locks and unlocks Notes and Files together |
-| [netlify/functions/](netlify/functions/) | The API endpoints: five for translation, two for notes, three for files |
+| [netlify/functions/](netlify/functions/) | The API endpoints: five for translation, two for notes, three for files, one for the planner |
 | [netlify/lib/azure.mts](netlify/lib/azure.mts) | SAS minting, HMAC tokens, env validation, error shaping |
 | [netlify/lib/notes.mts](netlify/lib/notes.mts) | Notes blob ETag, container creation, the password check |
 | [netlify/lib/files.mts](netlify/lib/files.mts) | File naming, listing, per-file SAS, container creation |
+| [netlify/lib/planner.mts](netlify/lib/planner.mts) | Reads the planner blob, container creation |
 | [netlify.toml](netlify.toml) | Build command, publish dir, SPA fallback, security headers |
 
 ---
@@ -238,6 +256,7 @@ deployed site.
 | `SIGNING_SECRET` | Any long random string. Generate with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `AZURE_NOTES_CONTAINER` | Optional, defaults to `notes`. Created automatically on first save |
 | `AZURE_FILES_CONTAINER` | Optional, defaults to `files`. Created automatically on first upload |
+| `AZURE_PLANNER_CONTAINER` | Optional, defaults to `planner`. Created automatically on first save |
 
 `.env` is gitignored. Do not commit real keys.
 
@@ -307,4 +326,4 @@ on the storage account to expire blobs after a few days.
 
 **Scope that rule to the source and target containers** (blob prefix filters
 `source/` and `target/`). A rule that covers the whole account would also
-delete the notes and your stored files after the same few days.
+delete the notes, your stored files and the load plan after the same few days.

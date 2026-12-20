@@ -1,71 +1,125 @@
-import { Component, computed, effect, inject, signal } from '@angular/core';
-import { DecimalPipe } from '@angular/common';
+import {
+  Component,
+  ElementRef,
+  HostListener,
+  computed,
+  effect,
+  inject,
+  signal,
+  viewChild,
+} from '@angular/core';
 import {
   WEEKDAY_NAMES,
-  isDefaultWorkingDay,
-  isPlannable,
+  fromLoads,
   isoDate,
+  missingInput,
   monthDays,
   planCsv,
   planProduct,
+  unitsFor,
   type CalendarDay,
   type Product,
   type ProductPlan,
+  type Quantity,
+  type Unit,
 } from './load-plan';
-import { LoadPlanStore } from './load-plan.store';
+import { LoadPlanStore, type SaveState } from './load-plan.store';
 
 /** Shows every product's loads summed per day. */
 const ALL = 'all';
 
-type NumberField = 'tonsPerDay' | 'tonsPerLoad' | 'openingTons' | 'targetTons';
+/** Per-viewer display preference; harmless if storage is unavailable. */
+const UNIT_STORAGE = 'loads.displayUnit';
+
+const STATUS_LABELS: Record<SaveState, string> = {
+  saved: 'Saved',
+  dirty: 'Unsaved changes',
+  saving: 'Saving…',
+  failed: 'Not saved',
+  conflict: 'Not saved',
+};
+
+type NumberField = 'tonsPerLoad' | 'balesPerLoad' | 'maxLoadsPerDay';
+type QuantityField = 'production' | 'targetStock';
 
 interface Cell {
   day: CalendarDay;
   isToday: boolean;
   /** Loads for the selected product, or the total across products. */
   loads: number;
-  /** End-of-day stock; only for a single product. */
-  stockTons: number | null;
+  /** End-of-day stock for a single product, formatted. */
+  stock: string | null;
+  counted: boolean;
+  capped: boolean;
+  /** Before the product's plan starts. */
+  unplanned: boolean;
   /** Per-product loads; only in the all-products view. */
   breakdown: Array<{ name: string; loads: number }>;
 }
 
+/** One product's line in the day panel. */
+interface DayEntry {
+  product: Product;
+  units: Unit[];
+  planned: boolean;
+  loads: number;
+  stock: string | null;
+  count: Quantity | null;
+}
+
+const wholeNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+const oneDecimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+
 /**
- * Plans truckloads out of the plant for one month.
+ * Plans truckloads out of the plant, month by month, with stock carried
+ * across months.
  *
- * Products and their rates are entered above the calendar; clicking a day
- * flips it between working and off (weekend shifts, weekday holidays). The
- * scheduling itself lives in load-plan.ts.
+ * Products and their rates are entered above the calendar. Clicking a day
+ * opens a panel to mark it working or off and to record counted stock, which
+ * re-plans every day after it. The scheduling itself lives in load-plan.ts;
+ * saving lives in load-plan.store.ts.
  */
 @Component({
   selector: 'app-loads-page',
-  imports: [DecimalPipe],
   templateUrl: './loads-page.component.html',
   styleUrl: './loads-page.component.css',
 })
 export class LoadsPageComponent {
-  private readonly store = inject(LoadPlanStore);
+  readonly store = inject(LoadPlanStore);
+  private readonly dialog = viewChild<ElementRef<HTMLDialogElement>>('dayDialog');
 
   readonly weekdayNames = WEEKDAY_NAMES;
   readonly products = this.store.products;
+  readonly statusLabel = computed(() => STATUS_LABELS[this.store.saveState()]);
 
   private readonly today = new Date();
-  private readonly todayIso = isoDate(this.today.getFullYear(), this.today.getMonth(), this.today.getDate());
+  readonly todayIso = isoDate(this.today.getFullYear(), this.today.getMonth(), this.today.getDate());
+
+  readonly password = signal('');
+  readonly unlocking = signal(false);
 
   readonly year = signal(this.today.getFullYear());
   readonly month = signal(this.today.getMonth());
-  readonly selected = signal<string>(this.store.products()[0]?.id ?? ALL);
+  readonly selected = signal<string>(ALL);
+  readonly unit = signal<Unit>(readUnit());
+  /** The day open in the day panel. */
+  readonly openDate = signal<string | null>(null);
 
   readonly monthLabel = computed(() =>
     new Date(this.year(), this.month(), 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' })
   );
 
-  readonly days = computed(() => monthDays(this.year(), this.month(), this.store.overrides()));
+  readonly days = computed(() => monthDays(this.year(), this.month(), this.store.workingDays()));
 
   /** Plans by product id; null for a product still missing its rates. */
   readonly plans = computed(() => {
-    const days = this.days();
-    return new Map(this.products().map((p) => [p.id, planProduct(p, days)] as const));
+    const counts = this.store.counts();
+    const overrides = this.store.workingDays();
+    const year = this.year();
+    const month = this.month();
+    return new Map(
+      this.products().map((p) => [p.id, planProduct(p, counts[p.id], overrides, year, month)] as const)
+    );
   });
 
   readonly readyPlans = computed(() =>
@@ -73,11 +127,14 @@ export class LoadsPageComponent {
   );
 
   readonly isAll = computed(() => this.selected() === ALL);
-
   readonly selectedProduct = computed(() => this.products().find((p) => p.id === this.selected()) ?? null);
-
   /** The selected product's plan, or null in the all-products view or while incomplete. */
   readonly plan = computed(() => this.plans().get(this.selected()) ?? null);
+  readonly hasPlan = computed(() => !!this.plan() || (this.isAll() && this.readyPlans().length > 0));
+
+  readonly issues = computed(() => (this.isAll() ? this.readyPlans() : this.plan() ? [this.plan()!] : []).flatMap(
+    (p) => p.issues.map((issue) => (this.isAll() ? `${p.product.name}: ${issue}` : issue))
+  ));
 
   readonly cells = computed((): Array<Cell | null> => {
     const days = this.days();
@@ -86,14 +143,18 @@ export class LoadsPageComponent {
 
     const cells: Array<Cell | null> = Array(days[0].weekday).fill(null);
     days.forEach((day, i) => {
+      const d = plan?.days[i];
       const breakdown = all
         .map((p) => ({ name: p.product.name, loads: p.days[i].loads }))
         .filter((b) => b.loads > 0);
       cells.push({
         day,
         isToday: day.date === this.todayIso,
-        loads: plan ? plan.days[i].loads : breakdown.reduce((sum, b) => sum + b.loads, 0),
-        stockTons: plan ? plan.days[i].closingTons : null,
+        loads: d ? d.loads : breakdown.reduce((sum, b) => sum + b.loads, 0),
+        stock: d?.planned ? this.formatStock(d.closingLoads, plan!.product) : null,
+        counted: d ? d.counted : all.some((p) => p.days[i].counted),
+        capped: d ? d.capped : all.some((p) => p.days[i].capped),
+        unplanned: d ? !d.planned : false,
         breakdown,
       });
     });
@@ -107,11 +168,37 @@ export class LoadsPageComponent {
   readonly totals = computed(() => {
     const plans = this.readyPlans();
     const perDay = this.days().map((_, i) => plans.reduce((sum, p) => sum + p.days[i].loads, 0));
-    return {
-      loads: perDay.reduce((a, b) => a + b, 0),
-      shippedTons: plans.reduce((sum, p) => sum + p.shippedTons, 0),
-      busiest: Math.max(0, ...perDay),
-    };
+    return { loads: perDay.reduce((a, b) => a + b, 0), busiest: Math.max(0, ...perDay) };
+  });
+
+  readonly hasOverrides = computed(() => this.days().some((d) => d.overridden));
+
+  /** The day panel's contents. */
+  readonly openDay = computed(() => {
+    const date = this.openDate();
+    const i = this.days().findIndex((d) => d.date === date);
+    if (i === -1) return null;
+    const day = this.days()[i];
+    const shown = this.isAll() ? this.products() : this.products().filter((p) => p.id === this.selected());
+
+    const entries = shown.map((product): DayEntry => {
+      const d = this.plans().get(product.id)?.days[i];
+      return {
+        product,
+        units: unitsFor(product),
+        planned: !!d?.planned,
+        loads: d?.loads ?? 0,
+        stock: d?.planned ? this.formatStock(d.closingLoads, product) : null,
+        count: this.store.counts()[product.id]?.[day.date] ?? null,
+      };
+    });
+    const label = new Date(`${day.date}T12:00:00`).toLocaleDateString(undefined, {
+      weekday: 'long',
+      month: 'long',
+      day: 'numeric',
+      year: 'numeric',
+    });
+    return { day, label, entries };
   });
 
   constructor() {
@@ -120,6 +207,24 @@ export class LoadsPageComponent {
       const id = this.selected();
       if (id !== ALL && !this.products().some((p) => p.id === id)) this.selected.set(ALL);
     });
+    effect(() => writeUnit(this.unit()));
+  }
+
+  // --- lock ------------------------------------------------------------------------
+
+  onPasswordInput(event: Event): void {
+    this.password.set((event.target as HTMLInputElement).value);
+    this.store.error.set(null);
+  }
+
+  async unlock(event: Event): Promise<void> {
+    event.preventDefault();
+    const attempt = this.password();
+    if (!attempt || this.unlocking()) return;
+    this.unlocking.set(true);
+    const ok = await this.store.unlock(attempt);
+    this.unlocking.set(false);
+    if (ok) this.password.set('');
   }
 
   // --- month -----------------------------------------------------------------------
@@ -139,46 +244,124 @@ export class LoadsPageComponent {
     return this.year() === this.today.getFullYear() && this.month() === this.today.getMonth();
   }
 
-  toggleDay(day: CalendarDay): void {
-    this.store.setWorking(day.date, !day.working, isDefaultWorkingDay(day.weekday));
-  }
-
   /** Puts every day of the visible month back to Mon-Fri. */
   resetMonth(): void {
     for (const day of this.days()) {
-      if (day.overridden) this.store.setWorking(day.date, !day.working, isDefaultWorkingDay(day.weekday));
+      if (day.overridden) this.store.setWorking(day.date, !day.working, day.weekday);
     }
   }
 
-  readonly hasOverrides = computed(() => this.days().some((d) => d.overridden));
+  // --- day panel -------------------------------------------------------------------
+
+  openDayPanel(day: CalendarDay): void {
+    this.openDate.set(day.date);
+    this.dialog()?.nativeElement.showModal();
+  }
+
+  closeDayPanel(): void {
+    this.dialog()?.nativeElement.close();
+  }
+
+  /** Clicking the dimmed backdrop (the dialog element itself) closes it. */
+  onDialogClick(event: MouseEvent): void {
+    if (event.target === this.dialog()?.nativeElement) this.closeDayPanel();
+  }
+
+  setWorking(day: CalendarDay, event: Event): void {
+    this.store.setWorking(day.date, (event.target as HTMLInputElement).checked, day.weekday);
+  }
+
+  /** Blank clears the count. */
+  setCount(entry: DayEntry, date: string, event: Event): void {
+    const value = parseNumber((event.target as HTMLInputElement).value);
+    this.store.setCount(entry.product.id, date, value === null ? null : { value, unit: this.countUnit(entry) });
+  }
+
+  setCountUnit(entry: DayEntry, date: string, event: Event): void {
+    const unit = (event.target as HTMLSelectElement).value as Unit;
+    if (entry.count) this.store.setCount(entry.product.id, date, { ...entry.count, unit });
+    else this.pendingUnits.set(entry.product.id, unit);
+  }
+
+  clearCount(entry: DayEntry, date: string): void {
+    this.store.setCount(entry.product.id, date, null);
+  }
+
+  /** A unit picked before any value was typed. */
+  private readonly pendingUnits = new Map<string, Unit>();
+
+  /** The unit a count is entered in: its own, else the last picked, else the display unit. */
+  countUnit(entry: DayEntry): Unit {
+    if (entry.count) return entry.count.unit;
+    const picked = this.pendingUnits.get(entry.product.id);
+    if (picked && entry.units.includes(picked)) return picked;
+    return entry.units.includes(this.unit()) ? this.unit() : (entry.units[0] ?? 't');
+  }
 
   // --- products --------------------------------------------------------------------
 
   addProduct(): void {
-    this.selected.set(this.store.addProduct().id);
+    this.selected.set(this.store.addProduct(this.year(), this.month()).id);
   }
 
   removeProduct(product: Product): void {
-    if (confirm(`Remove "${product.name}" from the planner?`)) this.store.removeProduct(product.id);
+    if (confirm(`Remove "${product.name}" and its stock counts from the planner?`)) {
+      this.store.removeProduct(product.id);
+    }
   }
 
   rename(product: Product, event: Event): void {
     this.store.updateProduct(product.id, { name: (event.target as HTMLInputElement).value });
   }
 
-  /**
-   * The inputs are text rather than type=number: a number input reports a
-   * half-typed "12." as empty, which would wipe it mid-keystroke. A decimal
-   * comma is accepted too.
-   */
-  setNumber(product: Product, field: NumberField, event: Event): void {
-    const raw = (event.target as HTMLInputElement).value.trim().replace(',', '.');
-    const value = raw === '' ? null : Number(raw);
-    this.store.updateProduct(product.id, { [field]: value !== null && Number.isFinite(value) ? value : null });
+  setSince(product: Product, event: Event): void {
+    const value = (event.target as HTMLInputElement).value;
+    if (value) this.store.updateProduct(product.id, { since: value });
   }
 
-  isPlannable(product: Product): boolean {
-    return isPlannable(product);
+  setNumber(product: Product, field: NumberField, event: Event): void {
+    this.store.updateProduct(product.id, { [field]: parseNumber((event.target as HTMLInputElement).value) });
+  }
+
+  setQuantity(product: Product, field: QuantityField, event: Event): void {
+    const value = parseNumber((event.target as HTMLInputElement).value);
+    const unit = product[field]?.unit ?? this.pendingQuantityUnit(product, field);
+    this.store.updateProduct(product.id, { [field]: value === null ? null : { value, unit } });
+  }
+
+  setQuantityUnit(product: Product, field: QuantityField, event: Event): void {
+    const unit = (event.target as HTMLSelectElement).value as Unit;
+    const current = product[field];
+    if (current) this.store.updateProduct(product.id, { [field]: { ...current, unit } });
+    else this.pendingQuantityUnits.set(`${product.id}:${field}`, unit);
+  }
+
+  private readonly pendingQuantityUnits = new Map<string, Unit>();
+
+  pendingQuantityUnit(product: Product, field: QuantityField): Unit {
+    return this.pendingQuantityUnits.get(`${product.id}:${field}`) ?? 't';
+  }
+
+  missingInput(product: Product): string | null {
+    return missingInput(product);
+  }
+
+  // --- display ---------------------------------------------------------------------
+
+  /** Stock in the display unit, or the other unit if this product only has that. */
+  formatStock(loads: number, product: Product): string {
+    const q = fromLoads(loads, product, this.unit());
+    return q ? `${wholeNumber.format(q.value)} ${q.unit}` : '';
+  }
+
+  /** Month production in the display unit where possible. */
+  formatProduced(plan: ProductPlan): string {
+    const q = fromLoads(plan.producedLoads, plan.product, this.unit());
+    return q ? `${wholeNumber.format(q.value)} ${q.unit}` : '';
+  }
+
+  formatAverage(loads: number, days: number): string {
+    return oneDecimal.format(days ? loads / days : 0);
   }
 
   // --- export ----------------------------------------------------------------------
@@ -190,13 +373,56 @@ export class LoadsPageComponent {
     const scope = this.isAll() ? 'All products' : plans[0].product.name;
     const month = `${this.year()}-${String(this.month() + 1).padStart(2, '0')}`;
     // The BOM makes Excel read the file as UTF-8 rather than the local code page.
-    const blob = new Blob(['﻿' + planCsv(this.days(), plans)], { type: 'text/csv;charset=utf-8' });
-
-    const url = URL.createObjectURL(blob);
+    const csv = '﻿' + planCsv(this.days(), plans, this.unit());
+    const url = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }));
     const link = document.createElement('a');
     link.href = url;
     link.download = `Loads ${month} - ${scope.replace(/[\\/:*?"<>|]/g, '')}.csv`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
+
+  // --- page lifecycle ----------------------------------------------------------------
+
+  @HostListener('document:visibilitychange')
+  onVisibilityChange(): void {
+    if (document.visibilityState === 'hidden') this.store.flush();
+    else this.store.refresh();
+  }
+
+  @HostListener('window:beforeunload', ['$event'])
+  onBeforeUnload(event: BeforeUnloadEvent): void {
+    if (this.store.view() === 'ready' && this.store.saveState() !== 'saved') {
+      event.preventDefault();
+      event.returnValue = '';
+    }
+  }
+}
+
+/**
+ * Inputs are text rather than type=number: a number input reports a
+ * half-typed "12." as empty, which would wipe it mid-keystroke. A decimal
+ * comma is accepted too. Blank or unreadable is null.
+ */
+function parseNumber(raw: string): number | null {
+  const text = raw.trim().replace(',', '.');
+  if (!text) return null;
+  const value = Number(text);
+  return Number.isFinite(value) && value >= 0 ? value : null;
+}
+
+function readUnit(): Unit {
+  try {
+    return localStorage.getItem(UNIT_STORAGE) === 'bales' ? 'bales' : 't';
+  } catch {
+    return 't';
+  }
+}
+
+function writeUnit(unit: Unit): void {
+  try {
+    localStorage.setItem(UNIT_STORAGE, unit);
+  } catch {
+    /* not remembered */
   }
 }
