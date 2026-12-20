@@ -139,11 +139,38 @@ screenshots or anything else, available from any device.
 
 ---
 
+## Load planner
+
+A second page, at `/loads`, plans a month of truckloads out of the plant so
+the warehouse neither runs short nor piles up.
+
+- **Products.** Each has an average tons produced per working day, an average
+  tons per truckload, an optional opening stock and an optional month-end
+  target (blank keeps the opening level).
+- **Working days.** Monday to Friday by default. Clicking a day flips it
+  between working and off, for weekend shifts and weekday holidays. Working
+  days are shared by all products; production runs on every working day.
+- **The rule** ([load-plan.ts](src/app/loads/load-plan.ts)). Each working day
+  adds that day's production, then ships every full truckload above the target
+  stock. Stock never drops below target or sits more than one load above it,
+  and loads come out as evenly as whole trucks allow (60 t/day in 25 t loads
+  ships 2, 2, 3, 2, 3, ...). A target different from the opening stock is
+  approached in a straight line over the month's working days.
+- **Views.** One product at a time with its end-of-day stock, or all products
+  with total trucks per day. **Download CSV** exports the month for Excel.
+- **Storage.** For now, products and day changes live in this browser's
+  `localStorage` (via [load-plan.store.ts](src/app/loads/load-plan.store.ts)),
+  so they do not follow you to another device.
+
+---
+
 ## Project layout
 
 | Path | What it is |
 | --- | --- |
-| [src/app/app.component.ts](src/app/app.component.ts) | The whole UI: file selection, language pickers, progress, result |
+| [src/app/app.component.ts](src/app/app.component.ts) | The shell: nav bar and router outlet; routes are in [app.routes.ts](src/app/app.routes.ts) |
+| [src/app/home.component.ts](src/app/home.component.ts) | The documents page: file selection, language pickers, progress, result, plus Notes and Files |
+| [src/app/loads/](src/app/loads/) | The load planner page, its scheduling rule and its storage |
 | [src/app/translation.service.ts](src/app/translation.service.ts) | Drives the upload → translate → poll → download pipeline |
 | [src/app/translation.models.ts](src/app/translation.models.ts) | Shared types, size and extension limits |
 | [src/app/notes.component.ts](src/app/notes.component.ts) | The Notes scratchpad: editor, paste/drop, autosave, conflicts |

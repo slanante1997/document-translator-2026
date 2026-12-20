@@ -75,31 +75,6 @@
   gap: 0.35rem;
 }
 
-.chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  min-height: 1.875rem;
-  padding: 0 0.7rem;
-  font: inherit;
-  font-size: 0.8125rem;
-  color: inherit;
-  background: var(--surface-sunken);
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  cursor: pointer;
-}
-
-.chip:hover {
-  border-color: var(--accent);
-}
-
-.chip--on {
-  color: var(--accent);
-  background: var(--accent-soft);
-  border-color: var(--accent);
-}
-
 .chip__count {
   color: var(--text-muted);
   font-variant-numeric: tabular-nums;

@@ -292,6 +292,32 @@ body {
   font-variant-numeric: tabular-nums;
 }
 
+/* Pill-shaped toggle, for filters and tabs. */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  min-height: 1.875rem;
+  padding: 0 0.7rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  color: inherit;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.chip:hover {
+  border-color: var(--accent);
+}
+
+.chip--on {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent);
+}
+
 /* Visually hidden, still focusable and operable by keyboard. */
 .sr-only {
   position: absolute;

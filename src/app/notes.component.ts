@@ -105,6 +105,11 @@ export class NotesComponent implements OnDestroy {
   ngOnDestroy(): void {
     clearTimeout(this.saveTimer);
     this.removeLockGuard();
+    // Leaving for another page: send edits still waiting on the autosave timer.
+    // Fire and forget, since nothing is left on screen to report the outcome.
+    if (this.key && this.view() === 'ready' && this.saveState() === 'dirty' && !this.saving) {
+      void this.api.save(this.key, this.editor().nativeElement.innerHTML, this.etag).catch(() => undefined);
+    }
   }
 
   // --- lock / unlock -------------------------------------------------------------

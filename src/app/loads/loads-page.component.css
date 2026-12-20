@@ -1,0 +1,392 @@
+/* Wider than the documents page: a month needs seven readable columns. */
+.page {
+  width: 100%;
+  max-width: 62rem;
+  margin: 0 auto;
+  padding: 2rem 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1.5rem;
+}
+
+.masthead {
+  text-align: center;
+}
+
+.masthead h1 {
+  margin: 0 0 0.4rem;
+  font-size: 1.75rem;
+  font-weight: 650;
+  letter-spacing: -0.02em;
+}
+
+.masthead p {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.925rem;
+}
+
+.footnote {
+  text-align: center;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+input {
+  width: 100%;
+  min-width: 0;
+  padding: 0.5rem 0.6rem;
+  font: inherit;
+  font-size: 0.9rem;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+
+input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+/* --- products -------------------------------------------------------------- */
+
+.products {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.products__row {
+  display: grid;
+  grid-template-columns: minmax(9rem, 1.6fr) repeat(4, minmax(6rem, 1fr)) 2rem;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.products__row--head {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+}
+
+.cell {
+  min-width: 0;
+}
+
+/* Column headers carry the labels on wide screens; each cell does on phones. */
+.cell__label {
+  display: none;
+}
+
+.remove {
+  width: 2rem;
+  height: 2rem;
+  font: inherit;
+  font-size: 1.25rem;
+  line-height: 1;
+  color: var(--text-muted);
+  background: none;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.remove:hover {
+  color: var(--err-text);
+  border-color: var(--err-border);
+}
+
+/* --- calendar header ----------------------------------------------------------- */
+
+.calendar-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+}
+
+.month-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.month-nav h2 {
+  margin: 0;
+  min-width: 10rem;
+  text-align: center;
+  font-size: 1.125rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.nav-button,
+.row-button {
+  min-height: 2rem;
+  font: inherit;
+  color: inherit;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.nav-button {
+  width: 2rem;
+  font-size: 1.25rem;
+  line-height: 1;
+}
+
+.row-button {
+  padding: 0 0.75rem;
+  font-size: 0.8125rem;
+}
+
+.nav-button:hover,
+.row-button:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.row-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.chip__warn {
+  display: inline-grid;
+  place-items: center;
+  width: 1rem;
+  height: 1rem;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  color: var(--err-text);
+  background: var(--err-bg);
+  border-radius: 50%;
+}
+
+/* --- summary --------------------------------------------------------------------- */
+
+.stats {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: 0.5rem;
+}
+
+.stats div {
+  padding: 0.6rem 0.75rem;
+  background: var(--surface-sunken);
+  border-radius: 8px;
+}
+
+.stats dt {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.stats dd {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+/* --- calendar grid --------------------------------------------------------------- */
+
+.calendar__row--head,
+.calendar__body {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.35rem;
+}
+
+.calendar__row--head {
+  margin-bottom: 0.35rem;
+}
+
+.weekday {
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.day {
+  min-height: 6rem;
+  padding: 0.45rem 0.5rem;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.15rem;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.day:hover {
+  border-color: var(--accent);
+}
+
+.day--blank {
+  background: none;
+  border-color: transparent;
+  cursor: default;
+}
+
+.day--off {
+  color: var(--text-muted);
+  background: var(--surface-sunken);
+}
+
+/* Hand-set days stand out from the Mon-Fri pattern. */
+.day--extra {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.day--holiday {
+  border-style: dashed;
+  border-color: var(--border-strong);
+}
+
+.day--today .day__date {
+  color: #fff;
+  background: var(--accent);
+}
+
+.day__top {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem;
+}
+
+.day__date {
+  min-width: 1.5rem;
+  height: 1.5rem;
+  display: inline-grid;
+  place-items: center;
+  padding: 0 0.25rem;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  border-radius: 999px;
+}
+
+.day__tag {
+  font-size: 0.6875rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--accent);
+}
+
+.day--holiday .day__tag {
+  color: var(--text-muted);
+}
+
+.day__loads {
+  margin-top: auto;
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.1;
+  font-variant-numeric: tabular-nums;
+}
+
+.day__unit {
+  font-size: 0.75rem;
+  font-weight: 500;
+  color: var(--text-muted);
+}
+
+.day__meta {
+  max-width: 100%;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.calendar-foot {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 0.5rem 1rem;
+}
+
+/* --- narrow screens ---------------------------------------------------------------- */
+
+@media (max-width: 48rem) {
+  .products__row--head {
+    display: none;
+  }
+
+  /* Each product becomes a small card with labelled fields. */
+  .products__row {
+    grid-template-columns: 1fr 1fr;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 10px;
+  }
+
+  .products__row .cell:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .cell__label {
+    display: block;
+    margin-bottom: 0.2rem;
+    font-size: 0.75rem;
+    color: var(--text-muted);
+  }
+
+  .cell--remove {
+    grid-column: 1 / -1;
+    justify-self: end;
+  }
+
+  .day {
+    min-height: 4.25rem;
+    padding: 0.3rem;
+  }
+
+  .day__unit,
+  .day__tag,
+  .day__breakdown {
+    display: none;
+  }
+}
+
+@media (max-width: 30rem) {
+  .calendar__row--head,
+  .calendar__body {
+    gap: 0.2rem;
+  }
+
+  .day__meta {
+    display: none;
+  }
+
+  .day__loads {
+    font-size: 1.125rem;
+  }
+}

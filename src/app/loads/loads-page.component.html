@@ -1,0 +1,180 @@
+<main class="page">
+  <header class="masthead">
+    <h1>Load planner</h1>
+    <p>Spreads a month's truckloads so the warehouse never runs short and never piles up.</p>
+  </header>
+
+  <!-- Products ------------------------------------------------------------------ -->
+  <section class="card" aria-labelledby="products-title">
+    <div class="section-head">
+      <h2 id="products-title">Products</h2>
+      <button type="button" class="link-button" (click)="addProduct()">+ Add product</button>
+    </div>
+
+    @if (products().length) {
+      <div class="products">
+        <div class="products__row products__row--head">
+          <span>Product</span>
+          <span>Tons / day</span>
+          <span>Tons / load</span>
+          <span>Opening stock (t)</span>
+          <span>Month-end target (t)</span>
+          <span><span class="sr-only">Remove</span></span>
+        </div>
+        @for (p of products(); track p.id) {
+          <div class="products__row">
+            <label class="cell">
+              <span class="cell__label">Product</span>
+              <input type="text" [value]="p.name" (input)="rename(p, $event)" aria-label="Product name" />
+            </label>
+            <label class="cell">
+              <span class="cell__label">Tons / day</span>
+              <input type="text" inputmode="decimal" placeholder="e.g. 60" [value]="p.tonsPerDay ?? ''"
+                (input)="setNumber(p, 'tonsPerDay', $event)" [attr.aria-label]="p.name + ' tons per day'" />
+            </label>
+            <label class="cell">
+              <span class="cell__label">Tons / load</span>
+              <input type="text" inputmode="decimal" placeholder="e.g. 25" [value]="p.tonsPerLoad ?? ''"
+                (input)="setNumber(p, 'tonsPerLoad', $event)" [attr.aria-label]="p.name + ' tons per load'" />
+            </label>
+            <label class="cell">
+              <span class="cell__label">Opening stock (t)</span>
+              <input type="text" inputmode="decimal" placeholder="0" [value]="p.openingTons ?? ''"
+                (input)="setNumber(p, 'openingTons', $event)" [attr.aria-label]="p.name + ' opening stock in tons'" />
+            </label>
+            <label class="cell">
+              <span class="cell__label">Month-end target (t)</span>
+              <input type="text" inputmode="decimal" placeholder="Same as opening" [value]="p.targetTons ?? ''"
+                (input)="setNumber(p, 'targetTons', $event)" [attr.aria-label]="p.name + ' month-end stock target in tons'" />
+            </label>
+            <span class="cell cell--remove">
+              <button type="button" class="remove" (click)="removeProduct(p)" [attr.aria-label]="'Remove ' + p.name"
+                title="Remove product">&times;</button>
+            </span>
+          </div>
+        }
+      </div>
+      <p class="hint">
+        Each working day ships every full truckload above the target stock, so stock stays between the
+        target and one load over it. A month-end target different from the opening stock is reached
+        gradually across the month.
+      </p>
+    } @else {
+      <p class="hint">Add a product with its average tons produced per day and tons per truckload to plan its loads.</p>
+    }
+  </section>
+
+  <!-- Calendar ------------------------------------------------------------------ -->
+  <section class="card" aria-labelledby="calendar-title">
+    <div class="calendar-head">
+      <div class="month-nav">
+        <button type="button" class="nav-button" (click)="shiftMonth(-1)" aria-label="Previous month">&lsaquo;</button>
+        <h2 id="calendar-title">{{ monthLabel() }}</h2>
+        <button type="button" class="nav-button" (click)="shiftMonth(1)" aria-label="Next month">&rsaquo;</button>
+        @if (!isThisMonth()) {
+          <button type="button" class="link-button" (click)="thisMonth()">Today</button>
+        }
+      </div>
+      <button type="button" class="row-button" (click)="downloadCsv()"
+        [disabled]="isAll() ? !readyPlans().length : !plan()">Download CSV</button>
+    </div>
+
+    @if (products().length) {
+      <div class="tabs" role="group" aria-label="Show loads for">
+        @if (products().length > 1) {
+          <button type="button" class="chip" [class.chip--on]="isAll()" [attr.aria-pressed]="isAll()"
+            (click)="selected.set('all')">All products</button>
+        }
+        @for (p of products(); track p.id) {
+          <button type="button" class="chip" [class.chip--on]="selected() === p.id"
+            [attr.aria-pressed]="selected() === p.id" (click)="selected.set(p.id)">
+            {{ p.name || 'Untitled' }}
+            @if (!isPlannable(p)) { <span class="chip__warn" title="Missing rates">!</span> }
+          </button>
+        }
+      </div>
+    }
+
+    <!-- Summary for the current view -->
+    @if (plan(); as pl) {
+      <dl class="stats">
+        <div><dt>Working days</dt><dd>{{ pl.workingDays }}</dd></div>
+        <div><dt>Produced</dt><dd>{{ pl.producedTons | number: '1.0-1' }} t</dd></div>
+        <div><dt>Loads</dt><dd>{{ pl.loads }}</dd></div>
+        <div><dt>Avg loads / day</dt><dd>{{ (pl.workingDays ? pl.loads / pl.workingDays : 0) | number: '1.0-1' }}</dd></div>
+        <div><dt>Stock range</dt><dd>{{ pl.minTons | number: '1.0-0' }}&ndash;{{ pl.maxTons | number: '1.0-0' }} t</dd></div>
+        <div><dt>Month-end stock</dt><dd>{{ pl.closingTons | number: '1.0-0' }} t</dd></div>
+      </dl>
+    } @else if (isAll() && readyPlans().length) {
+      <dl class="stats">
+        <div><dt>Working days</dt><dd>{{ workingDays() }}</dd></div>
+        <div><dt>Loads</dt><dd>{{ totals().loads }}</dd></div>
+        <div><dt>Tons shipped</dt><dd>{{ totals().shippedTons | number: '1.0-0' }} t</dd></div>
+        <div><dt>Avg loads / day</dt><dd>{{ (workingDays() ? totals().loads / workingDays() : 0) | number: '1.0-1' }}</dd></div>
+        <div><dt>Busiest day</dt><dd>{{ totals().busiest }} loads</dd></div>
+      </dl>
+    } @else if (selectedProduct()) {
+      <p class="notice notice--warn">Enter tons per day and tons per load for {{ selectedProduct()!.name || 'this product' }} to plan its loads.</p>
+    }
+
+    <div class="calendar">
+      <div class="calendar__row calendar__row--head">
+        @for (name of weekdayNames; track name) {
+          <span class="weekday">{{ name }}</span>
+        }
+      </div>
+      <div class="calendar__body">
+        @for (cell of cells(); track $index) {
+          @if (cell) {
+            <button
+              type="button"
+             
+              class="day"
+              [class.day--off]="!cell.day.working"
+              [class.day--extra]="cell.day.working && cell.day.overridden"
+              [class.day--holiday]="!cell.day.working && cell.day.overridden"
+              [class.day--today]="cell.isToday"
+              [title]="cell.day.working ? 'Working day. Click to mark as a day off.' : 'Day off. Click to mark as a working day.'"
+              [attr.aria-label]="cell.day.date + ', ' + (cell.day.working ? cell.loads + ' loads' : 'day off')"
+              (click)="toggleDay(cell.day)"
+            >
+              <span class="day__top">
+                <span class="day__date">{{ cell.day.day }}</span>
+                @if (cell.day.overridden) {
+                  <span class="day__tag">{{ cell.day.working ? 'Extra' : 'Off' }}</span>
+                }
+              </span>
+              @if (cell.day.working) {
+                @if (plan() || (isAll() && readyPlans().length)) {
+                  <span class="day__loads">{{ cell.loads }}<span class="day__unit"> {{ cell.loads === 1 ? 'load' : 'loads' }}</span></span>
+                  @if (cell.stockTons !== null) {
+                    <span class="day__meta">Stock {{ cell.stockTons | number: '1.0-0' }} t</span>
+                  }
+                  @for (b of cell.breakdown; track b.name) {
+                    <span class="day__meta day__breakdown">{{ b.name }}: {{ b.loads }}</span>
+                  }
+                }
+              } @else if (!cell.day.overridden) {
+                <span class="day__meta">Off</span>
+              }
+            </button>
+          } @else {
+            <span class="day day--blank" aria-hidden="true"></span>
+          }
+        }
+      </div>
+    </div>
+
+    <div class="calendar-foot">
+      <p class="hint">
+        Click a day to switch it between working and off &mdash; add a weekend shift or take out a
+        holiday. Changes apply to every product.
+      </p>
+      @if (hasOverrides()) {
+        <button type="button" class="link-button" (click)="resetMonth()">Reset to Mon&ndash;Fri</button>
+      }
+    </div>
+  </section>
+
+  <footer class="footnote">Saved in this browser only, for now.</footer>
+</main>
