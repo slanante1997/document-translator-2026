@@ -12,23 +12,12 @@ import {
   assertToken,
   assertWellFormedBlobName,
   blobSasUrl,
+  encodeRfc5987,
   extensionOf,
   handle,
   json,
   readEnv,
 } from '../lib/azure.mts';
-
-/**
- * Percent-encodes a string for the RFC 5987 `filename*` parameter. Only
- * `attr-char` may appear literally, so everything else is escaped - which also
- * neutralises quotes, semicolons and CRLF.
- */
-function encodeRfc5987(value: string): string {
-  return encodeURIComponent(value).replace(
-    /['()*!~]/g,
-    (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase()
-  );
-}
 
 /**
  * Builds a safe `Content-Disposition` value.

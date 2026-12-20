@@ -1,5 +1,5 @@
 import { Injectable } from '@angular/core';
-import { readJson } from './http';
+import { putBlob, readJson } from './http';
 import type { Language, StatusResponse, UploadTicket } from './translation.models';
 
 /** Gap between status polls. Document jobs are measured in tens of seconds. */
@@ -48,7 +48,7 @@ export class TranslationService {
     const ticket = await readJson<UploadTicket>(ticketRes, 'Could not prepare the upload');
 
     // 2. PUT the bytes straight to Azure, bypassing the function payload limit.
-    await this.uploadToBlob(ticket.uploadUrl, file, opts.onUploadProgress);
+    await putBlob(ticket.uploadUrl, file, opts.onUploadProgress);
 
     // 3. Start the batch job.
     opts.onPhase('starting', -1);
@@ -88,49 +88,6 @@ export class TranslationService {
     );
 
     return { downloadUrl, charactersCharged: final.charactersCharged };
-  }
-
-  /**
-   * Uploads via XMLHttpRequest rather than fetch: fetch cannot report upload
-   * progress, and for a 30 MB document a progress bar is the difference between
-   * "working" and "frozen".
-   */
-  private uploadToBlob(url: string, file: File, onProgress: (pct: number) => void): Promise<void> {
-    return new Promise((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open('PUT', url, true);
-      // Required by the Blob REST API for a plain block-blob upload.
-      xhr.setRequestHeader('x-ms-blob-type', 'BlockBlob');
-      xhr.setRequestHeader('content-type', file.type || 'application/octet-stream');
-
-      xhr.upload.onprogress = (e) => {
-        if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100));
-      };
-      xhr.onload = () => {
-        if (xhr.status >= 200 && xhr.status < 300) {
-          onProgress(100);
-          resolve();
-          return;
-        }
-        // A CORS rejection surfaces here as an opaque failure, so name the most
-        // likely cause instead of echoing an empty Azure response.
-        reject(
-          new Error(
-            `Upload to Azure failed (HTTP ${xhr.status}). ` +
-              'If this persists, check the CORS rule on the storage account.'
-          )
-        );
-      };
-      xhr.onerror = () =>
-        reject(
-          new Error(
-            'Could not reach Azure Blob Storage. This is usually a missing CORS ' +
-              'rule on the storage account - see the README.'
-          )
-        );
-      xhr.onabort = () => reject(new Error('Upload cancelled.'));
-      xhr.send(file);
-    });
   }
 
   private async pollUntilDone(

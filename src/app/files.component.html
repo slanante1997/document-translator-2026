@@ -1,0 +1,154 @@
+<section class="card" aria-labelledby="files-title">
+  <div class="section-head">
+    <h2 id="files-title">Files</h2>
+    @if (view() === 'ready') {
+      <span class="section-head__actions">
+        <span class="status">{{ summary() }}</span>
+        <button type="button" class="link-button" (click)="lock()">Lock</button>
+      </span>
+    }
+  </div>
+
+  @if (view() === 'locked') {
+    <form class="unlock" (submit)="unlock($event)">
+      <label for="files-password" class="sr-only">Password</label>
+      <input
+        id="files-password"
+        type="password"
+        autocomplete="current-password"
+        placeholder="Enter password to open files"
+        [value]="password()"
+        (input)="onPasswordInput($event)"
+        [disabled]="unlocking()"
+      />
+      <button type="submit" class="primary unlock__button" [disabled]="!password() || unlocking()">
+        @if (unlocking()) { Opening&hellip; } @else { Open }
+      </button>
+    </form>
+  }
+
+  @if (error(); as problem) {
+    <div class="notice notice--error" role="alert">
+      <p>{{ problem }}</p>
+      @if (view() === 'error') {
+        <button type="button" class="link-button" (click)="load()">Try again</button>
+      } @else if (view() === 'ready') {
+        <button type="button" class="link-button" (click)="error.set(null)">Dismiss</button>
+      }
+    </div>
+  }
+
+  @if (view() === 'loading') {
+    <p class="hint">Loading your files&hellip;</p>
+  }
+
+  @if (view() === 'ready') {
+    <label
+      class="dropzone dropzone--compact"
+      [class.dropzone--active]="dragging()"
+      (dragover)="onDragOver($event)"
+      (dragleave)="onDragLeave()"
+      (drop)="onDrop($event)"
+    >
+      <input type="file" class="sr-only" multiple (change)="onFileInput($event)" />
+      <span class="dropzone__prompt">
+        <strong>Drop files here</strong>
+        <span>
+          or click to browse &mdash; Excel, Word, PDFs, screenshots, anything up to {{ formatBytes(maxBytes) }}.
+          Paste a screenshot with Ctrl+V.
+        </span>
+      </span>
+    </label>
+
+    @if (uploads().length) {
+      <ul class="uploads" aria-label="Uploads">
+        @for (upload of uploads(); track upload.ref) {
+          <li class="upload" [class.upload--failed]="upload.state === 'failed'">
+            <div class="upload__line">
+              <span class="upload__name">{{ upload.name }}</span>
+              <span class="upload__actions">
+                @switch (upload.state) {
+                  @case ('failed') {
+                    @if (upload.retryable) {
+                      <button type="button" class="link-button" (click)="retryUpload(upload)">Retry</button>
+                    }
+                    <button type="button" class="link-button" (click)="dismissUpload(upload)">Dismiss</button>
+                  }
+                  @case ('uploading') {
+                    <span class="progress__pct">{{ upload.progress }}%</span>
+                    <button type="button" class="link-button" (click)="cancelUpload(upload)">Cancel</button>
+                  }
+                  @default {
+                    <span class="upload__waiting">Waiting</span>
+                    <button type="button" class="link-button" (click)="cancelUpload(upload)">Cancel</button>
+                  }
+                }
+              </span>
+            </div>
+            @if (upload.state === 'failed') {
+              <p class="upload__error" role="alert">{{ upload.error }}</p>
+            } @else {
+              <div class="progress__bar" role="progressbar" aria-label="Upload progress"
+                [attr.aria-valuenow]="upload.progress" aria-valuemin="0" aria-valuemax="100">
+                <div class="progress__fill" [style.width.%]="upload.progress"></div>
+              </div>
+            }
+          </li>
+        }
+      </ul>
+    }
+
+    @if (files().length) {
+      <div class="filters">
+        <label for="files-search" class="sr-only">Search files</label>
+        <input
+          id="files-search"
+          type="search"
+          class="search"
+          placeholder="Search by name"
+          autocomplete="off"
+          [value]="query()"
+          (input)="setQuery($event)"
+        />
+        @if (kinds().length > 1) {
+          <div class="chips" role="group" aria-label="Filter by type">
+            <button type="button" class="chip" [class.chip--on]="kindFilter() === 'all'"
+              [attr.aria-pressed]="kindFilter() === 'all'" (click)="kindFilter.set('all')">All</button>
+            @for (k of kinds(); track k.kind) {
+              <button type="button" class="chip" [class.chip--on]="kindFilter() === k.kind"
+                [attr.aria-pressed]="kindFilter() === k.kind" (click)="kindFilter.set(k.kind)">
+                {{ k.label }} <span class="chip__count">{{ k.count }}</span>
+              </button>
+            }
+          </div>
+        }
+      </div>
+
+      <ul class="file-list" aria-label="Stored files">
+        @for (file of visible(); track file.id) {
+          <li class="file-row" [class.file-row--busy]="pending().has(file.id)">
+            <span class="badge" [attr.data-kind]="kindOf(file.name)" aria-hidden="true">{{ badge(file.name) }}</span>
+            <span class="file-row__text">
+              <button type="button" class="file-row__name" [title]="'Download ' + file.name"
+                [disabled]="pending().has(file.id)" (click)="download(file)">{{ file.name }}</button>
+              <span class="file-row__meta">
+                {{ formatBytes(file.size) }} &middot;
+                <time [attr.datetime]="file.uploadedAt" [title]="file.uploadedAt | date: 'medium'">{{ file.uploadedAt | date: 'MMM d, y' }}</time>
+              </span>
+            </span>
+            <span class="file-row__actions">
+              <button type="button" class="row-action" [disabled]="pending().has(file.id)"
+                [attr.aria-label]="'Download ' + file.name" (click)="download(file)">Download</button>
+              <button type="button" class="row-action row-action--danger" [disabled]="pending().has(file.id)"
+                [attr.aria-label]="'Delete ' + file.name" (click)="remove(file)">Delete</button>
+            </span>
+          </li>
+        } @empty {
+          <li class="hint file-list__empty">No files match.</li>
+        }
+      </ul>
+    } @else if (!uploads().length) {
+      <p class="hint">No files yet. Anything you add here is available from any device once you unlock.</p>
+    }
+  }
+</section>

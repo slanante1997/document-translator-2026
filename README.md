@@ -108,6 +108,37 @@ or paste text and images into. It autosaves and syncs across devices.
 
 ---
 
+## Files
+
+Below the notes is a **Files** section for keeping spreadsheets, documents,
+screenshots or anything else, available from any device.
+
+- **Adding files.** Drop several at once, click to browse, or paste a
+  screenshot with Ctrl+V anywhere on the page outside a text field or the
+  notes editor. Pasted screenshots are named `Screenshot <date> at <time>.png`.
+  Uploads run one at a time with a progress bar each, and can be cancelled.
+- **Storage.** Each file is one blob in its own container
+  (`AZURE_FILES_CONTAINER`, default `files`), created on the first upload. Blob
+  names are `<uuid>/<original name>`: the UUID keeps two uploads of
+  `Budget.xlsx` apart, and the name keeps files recognisable in the Azure
+  portal. Files added to the container through the portal show up in the list
+  too.
+- **Transfer.** Like documents and notes, bytes go straight between the browser
+  and Blob Storage on SAS URLs scoped to one blob (`cw` for 30 minutes to
+  upload, `r` for 5 minutes to download). Downloads carry a
+  `Content-Disposition` override, so they save under the original name. The
+  existing CORS rule covers this; nothing new is needed.
+- **Access.** Files share the notes password. All three files functions refuse
+  requests without it, and unlocking or locking either section applies to both.
+- **Limit.** **250 MB** per file (`MAX_STORED_FILE_BYTES`, mirrored in
+  [files.service.ts](src/app/files.service.ts) and
+  [netlify/lib/files.mts](netlify/lib/files.mts)).
+- **Deleting** asks first and cannot be undone from the app. As a safety net,
+  turn on **blob soft delete** (storage account → Data management → Data
+  protection), which keeps deleted blobs recoverable for a set number of days.
+
+---
+
 ## Project layout
 
 | Path | What it is |
@@ -117,9 +148,13 @@ or paste text and images into. It autosaves and syncs across devices.
 | [src/app/translation.models.ts](src/app/translation.models.ts) | Shared types, size and extension limits |
 | [src/app/notes.component.ts](src/app/notes.component.ts) | The Notes scratchpad: editor, paste/drop, autosave, conflicts |
 | [src/app/notes.service.ts](src/app/notes.service.ts) | Loads and saves the scratchpad; compresses pasted images |
-| [netlify/functions/](netlify/functions/) | The API endpoints: five for translation, two for notes |
+| [src/app/files.component.ts](src/app/files.component.ts) | The Files section: upload queue, drop/paste, search, download, delete |
+| [src/app/files.service.ts](src/app/files.service.ts) | Calls the files endpoints and uploads to Blob Storage |
+| [src/app/access.service.ts](src/app/access.service.ts) | The shared password that locks and unlocks Notes and Files together |
+| [netlify/functions/](netlify/functions/) | The API endpoints: five for translation, two for notes, three for files |
 | [netlify/lib/azure.mts](netlify/lib/azure.mts) | SAS minting, HMAC tokens, env validation, error shaping |
-| [netlify/lib/notes.mts](netlify/lib/notes.mts) | Notes blob ETag, container creation |
+| [netlify/lib/notes.mts](netlify/lib/notes.mts) | Notes blob ETag, container creation, the password check |
+| [netlify/lib/files.mts](netlify/lib/files.mts) | File naming, listing, per-file SAS, container creation |
 | [netlify.toml](netlify.toml) | Build command, publish dir, SPA fallback, security headers |
 
 ---
@@ -175,6 +210,7 @@ deployed site.
 | `AZURE_TARGET_CONTAINER` | Container Azure writes translations to |
 | `SIGNING_SECRET` | Any long random string. Generate with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` |
 | `AZURE_NOTES_CONTAINER` | Optional, defaults to `notes`. Created automatically on first save |
+| `AZURE_FILES_CONTAINER` | Optional, defaults to `files`. Created automatically on first upload |
 
 `.env` is gitignored. Do not commit real keys.
 
@@ -244,4 +280,4 @@ on the storage account to expire blobs after a few days.
 
 **Scope that rule to the source and target containers** (blob prefix filters
 `source/` and `target/`). A rule that covers the whole account would also
-delete the notes after the same few days.
+delete the notes and your stored files after the same few days.

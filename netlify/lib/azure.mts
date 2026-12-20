@@ -7,6 +7,8 @@
 import { createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import {
   BlobSASPermissions,
+  BlobServiceClient,
+  ContainerClient,
   ContainerSASPermissions,
   SASProtocol,
   StorageSharedKeyCredential,
@@ -242,9 +244,34 @@ export function containerScopedBlobUrl(
   return `${host}/${container}/${encodeURIComponent(blobName)}?${sas}`;
 }
 
+/**
+ * A client for one container, signed with the account key. Clients built this
+ * way can also mint SAS URLs for their blobs via `generateSasUrl`.
+ */
+export function containerClient(container: string): ContainerClient {
+  const env = readEnv();
+  const credential = new StorageSharedKeyCredential(env.accountName, env.accountKey);
+  return new BlobServiceClient(
+    `https://${env.accountName}.blob.core.windows.net`,
+    credential
+  ).getContainerClient(container);
+}
+
 // ---------------------------------------------------------------------------
 // HTTP helpers
 // ---------------------------------------------------------------------------
+
+/**
+ * Percent-encodes a string for the RFC 5987 `filename*` parameter. Only
+ * `attr-char` may appear literally, so everything else is escaped - which also
+ * neutralises quotes, semicolons and CRLF.
+ */
+export function encodeRfc5987(value: string): string {
+  return encodeURIComponent(value).replace(
+    /['()*!~]/g,
+    (c) => '%' + c.charCodeAt(0).toString(16).toUpperCase()
+  );
+}
 
 export function json(body: unknown, status = 200, headers: Record<string, string> = {}): Response {
   return new Response(JSON.stringify(body), {

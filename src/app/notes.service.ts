@@ -1,4 +1,5 @@
 import { Injectable } from '@angular/core';
+import { UnauthorizedError, keyHeader } from './access.service';
 import { readJson } from './http';
 
 /** Mirrors MAX_NOTES_BYTES in netlify/lib/notes.mts. */
@@ -22,9 +23,6 @@ interface StoredNotes {
   html: string;
   savedAt: string;
 }
-
-/** The server rejected the password; the caller should ask for it again. */
-export class UnauthorizedError extends Error {}
 
 /** The stored notes changed on another device since they were loaded here. */
 export class ConflictError extends Error {}
@@ -133,11 +131,6 @@ export class NotesService {
     if (res.status === 401) throw new UnauthorizedError('Incorrect password.');
     return readJson(res, 'Could not load notes');
   }
-}
-
-/** URI-encoded because header values cannot carry arbitrary Unicode. */
-function keyHeader(key: string): Record<string, string> {
-  return { 'x-notes-key': encodeURIComponent(key) };
 }
 
 function readAsDataUrl(file: Blob): Promise<string> {

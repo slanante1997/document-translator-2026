@@ -6,12 +6,15 @@ import {
   SecurityContext,
   afterNextRender,
   computed,
+  effect,
   inject,
   signal,
+  untracked,
   viewChild,
 } from '@angular/core';
 import { DomSanitizer } from '@angular/platform-browser';
-import { ConflictError, NotesService, UnauthorizedError } from './notes.service';
+import { AccessService, UnauthorizedError } from './access.service';
+import { ConflictError, NotesService } from './notes.service';
 
 /**
  * Quiet period after the last keystroke before autosaving. Every save is a
@@ -21,14 +24,6 @@ import { ConflictError, NotesService, UnauthorizedError } from './notes.service'
 const SAVE_DELAY_MS = 4_000;
 /** Back-off before retrying a save that failed for a transient reason. */
 const RETRY_DELAY_MS = 10_000;
-
-/**
- * Where the password is kept once the server has accepted it. Session storage
- * lasts only for the browser tab's lifetime, then the password is asked again.
- * The password itself is checked server-side on every request (see
- * netlify/lib/notes.mts); the browser holds no copy of the expected value.
- */
-const KEY_STORAGE = 'notes.key';
 
 type View = 'locked' | 'loading' | 'ready' | 'error';
 type SaveState = 'saved' | 'dirty' | 'saving' | 'failed' | 'conflict';
@@ -56,10 +51,13 @@ const STATUS_LABELS: Record<SaveState, string> = {
 })
 export class NotesComponent implements OnDestroy {
   private readonly api = inject(NotesService);
+  private readonly access = inject(AccessService);
   private readonly sanitizer = inject(DomSanitizer);
   private readonly editor = viewChild.required<ElementRef<HTMLDivElement>>('editor');
 
-  private key: string | null = readStoredKey();
+  /** The password this editor is using; trails `access.key` while unlocking. */
+  private key: string | null = this.access.key();
+  private readonly removeLockGuard: () => void;
 
   readonly view = signal<View>(this.key ? 'loading' : 'locked');
   readonly saveState = signal<SaveState>('saved');
@@ -85,10 +83,28 @@ export class NotesComponent implements OnDestroy {
     afterNextRender(() => {
       if (this.view() !== 'locked') void this.load();
     });
+
+    // Files shares the password, so unlocking or locking there applies here.
+    effect(() => {
+      const key = this.access.key();
+      untracked(() => {
+        if (key && key !== this.key) {
+          this.key = key;
+          void this.load();
+        } else if (!key && this.key) {
+          this.resetToLocked(null);
+        }
+      });
+    });
+
+    this.removeLockGuard = this.access.addLockGuard(
+      () => !this.hasUnsaved() || confirm('Some notes have not been saved yet. Lock anyway and lose them?')
+    );
   }
 
   ngOnDestroy(): void {
     clearTimeout(this.saveTimer);
+    this.removeLockGuard();
   }
 
   // --- lock / unlock -------------------------------------------------------------
@@ -110,22 +126,20 @@ export class NotesComponent implements OnDestroy {
     this.unlocking.set(false);
 
     if (ok) {
-      storeKey(attempt);
+      this.access.remember(attempt);
       this.password.set('');
     }
   }
 
+  /** Locks Notes and Files together; the lock guard asks first if notes are unsaved. */
   lock(): void {
-    if (this.hasUnsaved() && !confirm('Some changes have not been saved yet. Lock anyway and lose them?')) {
-      return;
-    }
-    this.resetToLocked(null);
+    this.access.lock();
   }
 
   /** Forgets the password and clears the editor, optionally explaining why. */
   private resetToLocked(message: string | null): void {
     clearTimeout(this.saveTimer);
-    forgetStoredKey();
+    this.access.forget();
     this.key = null;
     this.setEditorHtml('');
     this.etag = null;
@@ -428,30 +442,4 @@ function hasVisibleText(html: string): boolean {
 
 function messageOf(err: unknown): string {
   return err instanceof Error ? err.message : 'Something went wrong.';
-}
-
-// Storage can throw in private windows or with site data blocked; the box
-// then simply asks for the password on every visit.
-function readStoredKey(): string | null {
-  try {
-    return sessionStorage.getItem(KEY_STORAGE);
-  } catch {
-    return null;
-  }
-}
-
-function storeKey(key: string): void {
-  try {
-    sessionStorage.setItem(KEY_STORAGE, key);
-  } catch {
-    /* not remembered for this tab */
-  }
-}
-
-function forgetStoredKey(): void {
-  try {
-    sessionStorage.removeItem(KEY_STORAGE);
-  } catch {
-    /* nothing stored */
-  }
 }

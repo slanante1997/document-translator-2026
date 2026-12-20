@@ -1,8 +1,8 @@
 <section class="card" aria-labelledby="notes-title">
-  <div class="notes-head">
+  <div class="section-head">
     <h2 id="notes-title">Notes</h2>
     @if (view() === 'ready') {
-      <span class="notes-head__actions">
+      <span class="section-head__actions">
         <span
           class="status"
           [class.status--warn]="saveState() === 'failed' || saveState() === 'conflict'"

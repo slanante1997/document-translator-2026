@@ -7,14 +7,8 @@
  */
 import { scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
-import {
-  BlobServiceClient,
-  BlockBlobClient,
-  ContainerClient,
-  RestError,
-  StorageSharedKeyCredential,
-} from '@azure/storage-blob';
-import { HttpError, readEnv } from './azure.mts';
+import { BlockBlobClient, ContainerClient, RestError } from '@azure/storage-blob';
+import { HttpError, containerClient } from './azure.mts';
 
 const scryptAsync = promisify(scrypt) as (password: string, salt: Buffer, keylen: number) => Promise<Buffer>;
 
@@ -48,12 +42,7 @@ export function notesContainer(): string {
 }
 
 function notesContainerClient(): ContainerClient {
-  const env = readEnv();
-  const credential = new StorageSharedKeyCredential(env.accountName, env.accountKey);
-  return new BlobServiceClient(
-    `https://${env.accountName}.blob.core.windows.net`,
-    credential
-  ).getContainerClient(notesContainer());
+  return containerClient(notesContainer());
 }
 
 function notesBlob(): BlockBlobClient {
@@ -62,8 +51,9 @@ function notesBlob(): BlockBlobClient {
 
 /**
  * Rejects any request that does not carry the notes password. This is what
- * actually protects the notes: the read and write SAS URLs are only ever
- * minted after it passes, and the container itself is private.
+ * actually protects the notes, and the stored files that share the password:
+ * SAS URLs are only ever minted after it passes, and both containers are
+ * private.
  *
  * The password arrives URI-encoded in a header (headers cannot carry
  * arbitrary Unicode), never in the URL, so it stays out of access logs.

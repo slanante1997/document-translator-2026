@@ -16,6 +16,12 @@
   --err-bg: #fdefef;
   --err-border: #f3cdcd;
   --err-text: #9b1c1c;
+  /* File-type badges in Files. */
+  --kind-sheet: #1d7a46;
+  --kind-doc: #1f5fbf;
+  --kind-pdf: #b42318;
+  --kind-slides: #b54708;
+  --kind-image: #7a3fbf;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -35,6 +41,11 @@
     --err-bg: #2a1616;
     --err-border: #5c2626;
     --err-text: #f3b5b5;
+    --kind-sheet: #5cc98a;
+    --kind-doc: #7fb0ff;
+    --kind-pdf: #ff8a80;
+    --kind-slides: #ffb066;
+    --kind-image: #c39bff;
   }
 }
 
@@ -137,6 +148,148 @@ body {
   color: var(--text-muted);
   background: var(--surface-sunken);
   border: 1px solid var(--border);
+}
+
+.hint {
+  margin: 0;
+  font-size: 0.875rem;
+  color: var(--text-muted);
+}
+
+/* Heading row of a section card: title on the left, status and actions right. */
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.section-head h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.section-head__actions {
+  display: flex;
+  align-items: baseline;
+  gap: 0.75rem;
+}
+
+.status {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.status--warn {
+  color: var(--err-text);
+}
+
+/* Password form for the private sections. */
+.unlock {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.unlock input {
+  flex: 1;
+  min-width: 0;
+  padding: 0.6rem 0.75rem;
+  font: inherit;
+  font-size: 0.9375rem;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+
+.unlock input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.unlock__button {
+  width: auto;
+  padding-inline: 1.25rem;
+}
+
+/* Drop zone that doubles as a file picker button. */
+.dropzone {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 9rem;
+  padding: 1.25rem;
+  border: 1.5px dashed var(--border-strong);
+  border-radius: 10px;
+  background: var(--surface-sunken);
+  cursor: pointer;
+  text-align: center;
+  transition: border-color 0.15s, background 0.15s;
+}
+
+.dropzone:hover,
+.dropzone:focus-within {
+  border-color: var(--accent);
+}
+
+/* Drag-over and has-a-file both read as "engaged". */
+.dropzone--active,
+.dropzone--filled {
+  border-style: solid;
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.dropzone--compact {
+  min-height: 6.5rem;
+}
+
+.dropzone__prompt {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.dropzone__prompt strong {
+  font-size: 1rem;
+  font-weight: 600;
+}
+
+.dropzone__prompt span {
+  color: var(--text-muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.progress__bar {
+  height: 6px;
+  background: var(--surface-sunken);
+  border-radius: 999px;
+  overflow: hidden;
+}
+
+.progress__fill {
+  height: 100%;
+  background: var(--accent);
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+
+/* Phases with no measurable percentage sweep instead of filling. */
+.progress__bar--indeterminate .progress__fill {
+  width: 40% !important;
+  animation: sweep 1.3s ease-in-out infinite;
+}
+
+@keyframes sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(250%); }
+}
+
+.progress__pct {
+  font-variant-numeric: tabular-nums;
 }
 
 /* Visually hidden, still focusable and operable by keyboard. */
