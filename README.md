@@ -110,8 +110,10 @@ or paste text and images into. It autosaves and syncs across devices.
 
 ## Files
 
-Below the notes is a **Files** section for keeping spreadsheets, documents,
-screenshots or anything else, available from any device.
+At the bottom of the **Load planner** page is a **Files** section for keeping
+spreadsheets, documents, screenshots or anything else, available from any
+device. (It moved there from the documents page, next to the plans the files
+feed.)
 
 - **Adding files.** Drop several at once, click to browse, or paste a
   screenshot with Ctrl+V anywhere on the page outside a text field or the
@@ -168,8 +170,20 @@ months, and stock counts correct it as reality drifts from the plan.
   one load above it. Loads come out as evenly as whole trucks allow (60 t/day
   in 25 t loads ships 2, 2, 3, 2, 3, ...). Without a daily limit, a backlog is
   cleared on the next working day; with one, it is spread out.
-- **Views.** One product at a time with its end-of-day stock, or all products
-  with total trucks per day. **Download CSV** exports the month for Excel.
+- **Warehouse panel.** One card per product with three meters: stock on the
+  day (today, or month-end for other months) against its target, production in
+  and average loads out per day. A badge reads **Balanced**, **Backlog** (a
+  full load or more waiting, usually the daily limit or missed loads) or
+  **Short** (a count came in under target), always as icon plus label.
+- **Views.** One product at a time, with a chart of end-of-day stock against
+  the target (counted days marked) and a thin stock bar in each calendar day;
+  or all products with total trucks per day. Trucks show as pips: filled for
+  loads leaving, hollow for loads the daily limit held back. **Download CSV**
+  exports the month for Excel.
+- **Colours.** Stock is blue, production teal and loads out orange everywhere
+  (`--flow-*` in [styles.css](src/styles.css)); the three were checked for
+  colour-blind and normal-vision separation against both light and dark cards.
+  Product settings fold away once every product is complete.
 - **Storage.** The whole plan is one JSON blob, `plan.json`, in its own
   container (`AZURE_PLANNER_CONTAINER`, default `planner`), created on the
   first save. It goes through [netlify/functions/planner.mts](netlify/functions/planner.mts),
@@ -186,8 +200,8 @@ months, and stock counts correct it as reality drifts from the plan.
 | Path | What it is |
 | --- | --- |
 | [src/app/app.component.ts](src/app/app.component.ts) | The shell: nav bar and router outlet; routes are in [app.routes.ts](src/app/app.routes.ts) |
-| [src/app/home.component.ts](src/app/home.component.ts) | The documents page: file selection, language pickers, progress, result, plus Notes and Files |
-| [src/app/loads/](src/app/loads/) | The load planner page, its scheduling rule and its synced storage |
+| [src/app/home.component.ts](src/app/home.component.ts) | The documents page: file selection, language pickers, progress, result, plus Notes |
+| [src/app/loads/](src/app/loads/) | The load planner page (with Files), its scheduling rule, synced storage, warehouse panel and stock chart |
 | [src/app/translation.service.ts](src/app/translation.service.ts) | Drives the upload → translate → poll → download pipeline |
 | [src/app/translation.models.ts](src/app/translation.models.ts) | Shared types, size and extension limits |
 | [src/app/notes.component.ts](src/app/notes.component.ts) | The Notes scratchpad: editor, paste/drop, autosave, conflicts |

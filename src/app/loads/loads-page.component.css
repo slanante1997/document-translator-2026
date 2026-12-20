@@ -411,12 +411,6 @@ select:focus-visible {
   color: var(--text-muted);
 }
 
-.day__capped {
-  margin-left: 0.2rem;
-  font-size: 0.875rem;
-  color: var(--kind-slides);
-}
-
 .day__meta {
   max-width: 100%;
   font-size: 0.75rem;
@@ -434,9 +428,6 @@ select:focus-visible {
   gap: 0.5rem 1rem;
 }
 
-.legend {
-  color: var(--kind-slides);
-}
 
 /* --- day panel ------------------------------------------------------------------ */
 
@@ -555,5 +546,126 @@ select:focus-visible {
 
   .count__info {
     grid-column: 1 / -1;
+  }
+}
+
+/* --- dashboard additions --------------------------------------------------------- */
+
+.toolbar {
+  display: flex;
+  justify-content: flex-end;
+  align-items: baseline;
+  gap: 0.75rem;
+  margin-bottom: -0.75rem;
+}
+
+.warehouse {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.warehouse__title {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+/* Product settings fold away once everything is filled in. */
+.settings__summary {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 0.25rem 0.75rem;
+  cursor: pointer;
+  list-style: none;
+}
+
+.settings__summary::-webkit-details-marker {
+  display: none;
+}
+
+.settings__summary::before {
+  content: '\25B8';
+  font-size: 1rem;
+  color: var(--text-muted);
+  transition: transform 0.15s;
+}
+
+.settings[open] .settings__summary::before {
+  transform: rotate(90deg);
+}
+
+.settings__summary h2 {
+  margin: 0;
+  font-size: 1.125rem;
+  font-weight: 650;
+}
+
+/* A <details> does not pass the card's flex gap to its contents. */
+.settings[open] > * + * {
+  margin-top: 0.75rem;
+}
+
+.settings__meta {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+/* Truck pips: one per load leaving; hollow for loads the daily limit held back. */
+.pips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+}
+
+.pip {
+  display: inline-block;
+  width: 9px;
+  height: 9px;
+  background: var(--flow-out);
+  border-radius: 2px;
+}
+
+.pip--held {
+  background: none;
+  box-shadow: inset 0 0 0 1.5px var(--flow-out);
+}
+
+.pips__more {
+  margin-left: 2px;
+  font-size: 0.6875rem;
+  color: var(--text-muted);
+}
+
+.legend .pip {
+  vertical-align: -1px;
+}
+
+/* End-of-day stock along the product's meter scale. */
+.day__bar {
+  width: 100%;
+  height: 4px;
+  margin-top: 0.15rem;
+  background: color-mix(in srgb, var(--flow-stock) 16%, var(--surface));
+  border-radius: 2px;
+}
+
+.day__bar span {
+  display: block;
+  height: 100%;
+  background: var(--flow-stock);
+  border-radius: 0 2px 2px 0;
+}
+
+@media (max-width: 48rem) {
+  /* Pips are hidden on narrow screens, so their key goes too. */
+  .pips,
+  .legend {
+    display: none;
   }
 }

@@ -1,0 +1,163 @@
+.chart {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.chart__caption {
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.chart__caption span {
+  font-weight: 400;
+  color: var(--text-muted);
+}
+
+/* Y labels in a gutter on the left, x labels in a band underneath. */
+.chart__frame {
+  display: grid;
+  grid-template-columns: 3rem 1fr;
+  grid-template-rows: 9.5rem 1.25rem;
+}
+
+.chart__y,
+.chart__x {
+  position: relative;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.chart__y span {
+  position: absolute;
+  right: 0.5rem;
+  transform: translateY(-50%);
+}
+
+.chart__x {
+  grid-column: 2;
+}
+
+.chart__x span {
+  position: absolute;
+  top: 0.25rem;
+  transform: translateX(-50%);
+}
+
+.chart__plot {
+  position: relative;
+  touch-action: pan-y;
+}
+
+.chart__plot svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+}
+
+.grid {
+  stroke: var(--border);
+  stroke-width: 1;
+  vector-effect: non-scaling-stroke;
+}
+
+.area {
+  fill: var(--flow-stock);
+  opacity: 0.1;
+}
+
+.line {
+  fill: none;
+  stroke: var(--flow-stock);
+  stroke-width: 2;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+  vector-effect: non-scaling-stroke;
+}
+
+.target {
+  stroke: var(--text-muted);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
+
+.chart__target-label {
+  position: absolute;
+  right: 0;
+  transform: translateY(-120%);
+  font-size: 0.6875rem;
+  color: var(--text-muted);
+}
+
+/* Counted days: a dot with a surface ring so it stays legible on the line. */
+.dot {
+  position: absolute;
+  /* 10px dot + 2px ring each side: centre a 14px box on the point. */
+  width: 10px;
+  height: 10px;
+  margin: -7px 0 0 -7px;
+  background: var(--flow-stock);
+  border: 2px solid var(--surface);
+  border-radius: 50%;
+  box-sizing: content-box;
+  pointer-events: none;
+}
+
+.dot--hover {
+  background: var(--surface);
+  border-color: var(--flow-stock);
+}
+
+.dot--key {
+  position: static;
+  display: inline-block;
+  margin: 0 0.25rem 0 0;
+  vertical-align: -1px;
+}
+
+.crosshair {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 1px;
+  background: var(--border-strong);
+  pointer-events: none;
+}
+
+.tooltip {
+  position: absolute;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  min-width: 8.5rem;
+  margin-left: 0.6rem;
+  padding: 0.45rem 0.6rem;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  box-shadow: 0 6px 18px -8px rgb(0 0 0 / 0.3);
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.tooltip strong {
+  color: var(--text);
+}
+
+.tooltip--flip {
+  margin-left: -0.6rem;
+  transform: translateX(-100%);
+}
+
+.chart__key {
+  margin: 0;
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}

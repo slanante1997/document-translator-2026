@@ -1,7 +1,6 @@
 import { Component, computed, inject, signal } from '@angular/core';
 import { DecimalPipe } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { FilesComponent } from './files.component';
 import { NotesComponent } from './notes.component';
 import { TranslationService } from './translation.service';
 import {
@@ -14,7 +13,7 @@ import {
 
 @Component({
   selector: 'app-home',
-  imports: [FormsModule, DecimalPipe, NotesComponent, FilesComponent],
+  imports: [FormsModule, DecimalPipe, NotesComponent],
   templateUrl: './home.component.html',
   styleUrl: './home.component.css',
 })

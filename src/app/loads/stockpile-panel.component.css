@@ -1,0 +1,167 @@
+.tiles {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(17rem, 1fr));
+  gap: 0.75rem;
+}
+
+/* A product card, laid out like a resource panel. */
+.tile {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1rem;
+  font: inherit;
+  text-align: left;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  cursor: pointer;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+
+.tile:hover {
+  border-color: var(--accent);
+}
+
+.tile--on {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent), 0 6px 18px -10px rgb(0 0 0 / 0.3);
+}
+
+.tile__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+
+.tile__name {
+  font-size: 1rem;
+  font-weight: 650;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+/* Status: icon + label, with colour only on the icon chip. */
+.status {
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 0.15rem 0.55rem 0.15rem 0.2rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--text);
+  background: var(--surface-sunken);
+  border-radius: 999px;
+}
+
+.status svg {
+  width: 1.1rem;
+  height: 1.1rem;
+  padding: 0.15rem;
+  fill: none;
+  stroke: #fff;
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  border-radius: 50%;
+}
+
+.status[data-status='balanced'] svg { background: var(--status-good); }
+.status[data-status='backlog'] svg { background: var(--status-warning); stroke: #16191d; }
+.status[data-status='short'] svg { background: var(--status-critical); }
+
+/* --- meters ------------------------------------------------------------------ */
+
+.meter {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.meter__label {
+  display: flex;
+  align-items: baseline;
+  gap: 0.35rem;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.icon {
+  align-self: center;
+  width: 0.95rem;
+  height: 0.95rem;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.4;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+
+.meter__sub {
+  font-size: 0.75rem;
+}
+
+.meter__value {
+  margin-left: auto;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  color: var(--text);
+}
+
+/* Track is a lighter step of the fill's own hue, so the whole bar reads as one meter. */
+.meter__track {
+  --flow: var(--flow-stock);
+  position: relative;
+  height: 10px;
+  background: color-mix(in srgb, var(--flow) 16%, var(--surface));
+  border-radius: 4px;
+}
+
+.meter__track[data-flow='in'] { --flow: var(--flow-in); }
+.meter__track[data-flow='out'] { --flow: var(--flow-out); }
+
+.meter__fill {
+  display: block;
+  height: 100%;
+  max-width: 100%;
+  background: var(--flow);
+  border-radius: 0 4px 4px 0;
+  transition: width 0.4s ease;
+}
+
+/* The target: a tick across the stock meter, in ink so it reads on fill or track. */
+.meter__target {
+  position: absolute;
+  top: -3px;
+  bottom: -3px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--text);
+  border-radius: 1px;
+}
+
+.meter__note {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.tile__foot {
+  padding-top: 0.6rem;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  border-top: 1px solid var(--border);
+}
+
+.tile__foot strong {
+  color: var(--text);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .meter__fill {
+    transition: none;
+  }
+}

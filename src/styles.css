@@ -22,6 +22,15 @@
   --kind-pdf: #b42318;
   --kind-slides: #b54708;
   --kind-image: #7a3fbf;
+  /* Load planner flows: stock held, production in, loads out. Validated as a
+     set (CVD and normal-vision separation) against both surfaces. */
+  --flow-stock: #2a78d6;
+  --flow-in: #1baf7a;
+  --flow-out: #eb6834;
+  /* Status: always paired with an icon and a label, never colour alone. */
+  --status-good: #0ca30c;
+  --status-warning: #fab219;
+  --status-critical: #d03b3b;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -46,6 +55,9 @@
     --kind-pdf: #ff8a80;
     --kind-slides: #ffb066;
     --kind-image: #c39bff;
+    --flow-stock: #3987e5;
+    --flow-in: #199e70;
+    --flow-out: #d95926;
   }
 }
 

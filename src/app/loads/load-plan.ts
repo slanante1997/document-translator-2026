@@ -77,12 +77,18 @@ export interface DayPlan {
   counted: boolean;
   /** The daily limit kept some full loads back today. */
   capped: boolean;
+  /** How many full loads the daily limit kept back. */
+  heldLoads: number;
 }
 
 export interface ProductPlan {
   product: Product;
   /** One entry per day of the requested month. */
   days: DayPlan[];
+  /** Production per working day, in loads. */
+  perDayLoads: number;
+  /** Target stock, in loads. */
+  targetLoads: number;
   workingDays: number;
   producedLoads: number;
   loads: number;
@@ -228,19 +234,19 @@ export function planProduct(
     if (ms === monthStart) openingLoads = stock;
 
     if (ms < start) {
-      if (inMonth) days.push({ date, planned: false, working: false, loads: 0, closingLoads: 0, counted: false, capped: false });
+      if (inMonth) days.push({ date, planned: false, working: false, loads: 0, closingLoads: 0, counted: false, capped: false, heldLoads: 0 });
       continue;
     }
 
     const standard = isDefaultWorkingDay(weekdayOf(ms));
     const working = overrides[date] ?? standard;
     let loads = 0;
-    let capped = false;
+    let held = 0;
     if (working) {
       const available = stock + perDay;
       const full = Math.max(0, Math.floor(available - target + EPSILON));
       loads = Math.min(full, cap);
-      capped = full > loads;
+      held = full - loads;
       // Snap rounding dust (60/25 - 2.4 is not exactly 0) so it never shows as "-0".
       stock = Math.max(0, available - loads);
       if (stock < EPSILON) stock = 0;
@@ -250,7 +256,7 @@ export function planProduct(
     if (count !== undefined) stock = count;
 
     if (inMonth) {
-      days.push({ date, planned: true, working, loads, closingLoads: stock, counted: count !== undefined, capped });
+      days.push({ date, planned: true, working, loads, closingLoads: stock, counted: count !== undefined, capped: held > 0, heldLoads: held });
     }
   }
 
@@ -258,6 +264,8 @@ export function planProduct(
   const closing = live.map((d) => d.closingLoads);
   return {
     product,
+    perDayLoads: perDay,
+    targetLoads: target,
     days,
     workingDays: live.filter((d) => d.working).length,
     producedLoads: live.filter((d) => d.working).length * perDay,

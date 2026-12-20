@@ -36,29 +36,175 @@
       }
     </section>
   } @else {
-    <!-- Products ---------------------------------------------------------------- -->
-    <section class="card" aria-labelledby="products-title">
-      <div class="section-head">
-        <h2 id="products-title">Products</h2>
-        <span class="section-head__actions">
-          <span class="status" [class.status--warn]="store.saveState() === 'failed' || store.saveState() === 'conflict'"
-            role="status" aria-live="polite">{{ statusLabel() }}</span>
-          <button type="button" class="link-button" (click)="store.lock()">Lock</button>
-        </span>
+    <div class="toolbar">
+      <span class="status" [class.status--warn]="store.saveState() === 'failed' || store.saveState() === 'conflict'"
+        role="status" aria-live="polite">{{ statusLabel() }}</span>
+      <button type="button" class="link-button" (click)="store.lock()">Lock</button>
+    </div>
+
+    @if (store.saveState() === 'conflict') {
+      <div class="notice notice--error" role="alert">
+        <p>The plan was changed on another device since you opened it here. Your latest changes are not saved yet.</p>
+        <div class="conflict__actions">
+          <button type="button" class="link-button" (click)="store.loadLatest()">Discard mine and load the latest</button>
+          <button type="button" class="link-button" (click)="store.keepMine()">Keep mine and overwrite</button>
+        </div>
+      </div>
+    }
+    @if (store.error(); as problem) {
+      <p class="notice notice--error" role="alert">{{ problem }}</p>
+    }
+
+
+    <!-- Warehouse ------------------------------------------------------------------ -->
+    @if (tiles().length) {
+      <section class="warehouse" aria-labelledby="warehouse-title">
+        <h2 id="warehouse-title" class="warehouse__title">Warehouse</h2>
+        <app-stockpile-panel [tiles]="tiles()" [selected]="selected()" (pick)="selected.set($event)" />
+      </section>
+    }
+
+    <!-- Calendar ---------------------------------------------------------------- -->
+    <section class="card" aria-labelledby="calendar-title">
+      <div class="calendar-head">
+        <div class="month-nav">
+          <button type="button" class="nav-button" (click)="shiftMonth(-1)" aria-label="Previous month">&lsaquo;</button>
+          <h2 id="calendar-title">{{ monthLabel() }}</h2>
+          <button type="button" class="nav-button" (click)="shiftMonth(1)" aria-label="Next month">&rsaquo;</button>
+          @if (!isThisMonth()) {
+            <button type="button" class="link-button" (click)="thisMonth()">Today</button>
+          }
+        </div>
+        <div class="calendar-head__tools">
+          <div class="segmented" role="group" aria-label="Show stock in">
+            <button type="button" [class.segmented--on]="unit() === 't'" [attr.aria-pressed]="unit() === 't'"
+              (click)="unit.set('t')">Tons</button>
+            <button type="button" [class.segmented--on]="unit() === 'bales'" [attr.aria-pressed]="unit() === 'bales'"
+              (click)="unit.set('bales')">Bales</button>
+          </div>
+          <button type="button" class="row-button" (click)="downloadCsv()" [disabled]="!hasPlan()">Download CSV</button>
+        </div>
       </div>
 
-      @if (store.saveState() === 'conflict') {
-        <div class="notice notice--error" role="alert">
-          <p>The plan was changed on another device since you opened it here. Your latest changes are not saved yet.</p>
-          <div class="conflict__actions">
-            <button type="button" class="link-button" (click)="store.loadLatest()">Discard mine and load the latest</button>
-            <button type="button" class="link-button" (click)="store.keepMine()">Keep mine and overwrite</button>
-          </div>
+      @if (products().length) {
+        <div class="tabs" role="group" aria-label="Show loads for">
+          <button type="button" class="chip" [class.chip--on]="isAll()" [attr.aria-pressed]="isAll()"
+            (click)="selected.set('all')">All products</button>
+          @for (p of products(); track p.id) {
+            <button type="button" class="chip" [class.chip--on]="selected() === p.id"
+              [attr.aria-pressed]="selected() === p.id" (click)="selected.set(p.id)">
+              {{ p.name || 'Untitled' }}
+              @if (missingInput(p)) { <span class="chip__warn" title="Missing rates">!</span> }
+            </button>
+          }
         </div>
       }
-      @if (store.error(); as problem) {
-        <p class="notice notice--error" role="alert">{{ problem }}</p>
+
+      @if (plan(); as pl) {
+        <dl class="stats">
+          <div><dt>Working days</dt><dd>{{ pl.workingDays }}</dd></div>
+          <div><dt>Produced</dt><dd>{{ formatProduced(pl) }}</dd></div>
+          <div><dt>Loads</dt><dd>{{ pl.loads }}</dd></div>
+          <div><dt>Avg loads / day</dt><dd>{{ formatAverage(pl.loads, pl.workingDays) }}</dd></div>
+          <div><dt>Opening stock</dt><dd>{{ formatStock(pl.openingLoads, pl.product) }}</dd></div>
+          <div><dt>Month-end stock</dt><dd>{{ formatStock(pl.closingLoads, pl.product) }}</dd></div>
+        </dl>
+      } @else if (isAll() && readyPlans().length) {
+        <dl class="stats">
+          <div><dt>Working days</dt><dd>{{ workingDays() }}</dd></div>
+          <div><dt>Loads</dt><dd>{{ totals().loads }}</dd></div>
+          <div><dt>Avg loads / day</dt><dd>{{ formatAverage(totals().loads, workingDays()) }}</dd></div>
+          <div><dt>Busiest day</dt><dd>{{ totals().busiest }} loads</dd></div>
+        </dl>
+      } @else if (selectedProduct()) {
+        <p class="notice notice--warn">{{ missingInput(selectedProduct()!) }}</p>
       }
+
+      @for (issue of issues(); track issue) {
+        <p class="notice notice--warn">{{ issue }}</p>
+      }
+
+      @if (chart(); as c) {
+        <app-stock-chart [points]="c.points" [target]="c.target" [unit]="c.unit" />
+      }
+
+      <div class="calendar">
+        <div class="calendar__row--head">
+          @for (name of weekdayNames; track name) {
+            <span class="weekday">{{ name }}</span>
+          }
+        </div>
+        <div class="calendar__body">
+          @for (cell of cells(); track $index) {
+            @if (cell) {
+              <button
+                type="button"
+                class="day"
+                [class.day--off]="!cell.day.working"
+                [class.day--extra]="cell.day.working && cell.day.overridden"
+                [class.day--holiday]="!cell.day.working && cell.day.overridden"
+                [class.day--today]="cell.isToday"
+                [class.day--counted]="cell.counted"
+                [attr.aria-label]="cell.day.date + (cell.day.working ? ', ' + cell.loads + ' loads' : ', day off') + (cell.counted ? ', stock counted' : '') + '. Open day.'"
+                (click)="openDayPanel(cell.day)"
+              >
+                <span class="day__top">
+                  <span class="day__date">{{ cell.day.day }}</span>
+                  @if (cell.counted) {
+                    <span class="day__tag day__tag--count" title="Stock counted">Count</span>
+                  } @else if (cell.day.overridden) {
+                    <span class="day__tag">{{ cell.day.working ? 'Extra' : 'Off' }}</span>
+                  }
+                </span>
+                @if (cell.unplanned) {
+                  <span class="day__meta">Not started</span>
+                } @else if (hasPlan()) {
+                  @if (cell.day.working) {
+                    <span class="day__loads">{{ cell.loads }}<span class="day__unit"> {{ cell.loads === 1 ? 'load' : 'loads' }}</span></span>
+                    @if (cell.pips.length) {
+                      <span class="pips" aria-hidden="true">@for (pip of cell.pips; track $index) {<i class="pip" [class.pip--held]="pip === 'held'"></i>}@if (cell.morePips > 0) {<span class="pips__more">+{{ cell.morePips }}</span>}</span>
+                    }
+                  } @else if (!cell.day.overridden) {
+                    <span class="day__meta">Off</span>
+                  }
+                  @if (cell.stock !== null) {
+                    <span class="day__meta">{{ cell.counted ? 'Counted' : 'Stock' }} {{ cell.stock }}</span>
+                  }
+                  @if (cell.stockPct !== null) {
+                    <span class="day__bar" aria-hidden="true"><span [style.width.%]="cell.stockPct"></span></span>
+                  }
+                  @for (b of cell.breakdown; track b.name) {
+                    <span class="day__meta day__breakdown">{{ b.name }}: {{ b.loads }}</span>
+                  }
+                } @else if (!cell.day.working && !cell.day.overridden) {
+                  <span class="day__meta">Off</span>
+                }
+              </button>
+            } @else {
+              <span class="day day--blank" aria-hidden="true"></span>
+            }
+          }
+        </div>
+      </div>
+
+      <div class="calendar-foot">
+        <p class="hint">
+          Click a day to mark it working or off, or to record the stock counted at the end of that day.
+          Every later day is re-planned from a count, so missed loads are caught up.
+          @if (hasPlan()) { <span class="legend"><i class="pip"></i> truck leaving &nbsp;<i class="pip pip--held"></i> held back by the daily limit</span> }
+        </p>
+        @if (hasOverrides()) {
+          <button type="button" class="link-button" (click)="resetMonth()">Reset days to Mon&ndash;Fri</button>
+        }
+      </div>
+    </section>
+
+    <!-- Product settings --------------------------------------------------------- -->
+    <details class="card settings" [open]="settingsOpen()">
+      <summary class="settings__summary">
+        <h2 id="products-title">Product settings</h2>
+        <span class="settings__meta">{{ products().length }} {{ products().length === 1 ? 'product' : 'products' }} &middot; rates, load sizes, targets</span>
+      </summary>
 
       @for (p of products(); track p.id) {
         <fieldset class="product">
@@ -132,132 +278,10 @@
           The plan starts with an empty warehouse unless you record a stock count.
         </p>
       }
-    </section>
+    </details>
 
-    <!-- Calendar ---------------------------------------------------------------- -->
-    <section class="card" aria-labelledby="calendar-title">
-      <div class="calendar-head">
-        <div class="month-nav">
-          <button type="button" class="nav-button" (click)="shiftMonth(-1)" aria-label="Previous month">&lsaquo;</button>
-          <h2 id="calendar-title">{{ monthLabel() }}</h2>
-          <button type="button" class="nav-button" (click)="shiftMonth(1)" aria-label="Next month">&rsaquo;</button>
-          @if (!isThisMonth()) {
-            <button type="button" class="link-button" (click)="thisMonth()">Today</button>
-          }
-        </div>
-        <div class="calendar-head__tools">
-          <div class="segmented" role="group" aria-label="Show stock in">
-            <button type="button" [class.segmented--on]="unit() === 't'" [attr.aria-pressed]="unit() === 't'"
-              (click)="unit.set('t')">Tons</button>
-            <button type="button" [class.segmented--on]="unit() === 'bales'" [attr.aria-pressed]="unit() === 'bales'"
-              (click)="unit.set('bales')">Bales</button>
-          </div>
-          <button type="button" class="row-button" (click)="downloadCsv()" [disabled]="!hasPlan()">Download CSV</button>
-        </div>
-      </div>
-
-      @if (products().length) {
-        <div class="tabs" role="group" aria-label="Show loads for">
-          <button type="button" class="chip" [class.chip--on]="isAll()" [attr.aria-pressed]="isAll()"
-            (click)="selected.set('all')">All products</button>
-          @for (p of products(); track p.id) {
-            <button type="button" class="chip" [class.chip--on]="selected() === p.id"
-              [attr.aria-pressed]="selected() === p.id" (click)="selected.set(p.id)">
-              {{ p.name || 'Untitled' }}
-              @if (missingInput(p)) { <span class="chip__warn" title="Missing rates">!</span> }
-            </button>
-          }
-        </div>
-      }
-
-      @if (plan(); as pl) {
-        <dl class="stats">
-          <div><dt>Working days</dt><dd>{{ pl.workingDays }}</dd></div>
-          <div><dt>Produced</dt><dd>{{ formatProduced(pl) }}</dd></div>
-          <div><dt>Loads</dt><dd>{{ pl.loads }}</dd></div>
-          <div><dt>Avg loads / day</dt><dd>{{ formatAverage(pl.loads, pl.workingDays) }}</dd></div>
-          <div><dt>Opening stock</dt><dd>{{ formatStock(pl.openingLoads, pl.product) }}</dd></div>
-          <div><dt>Month-end stock</dt><dd>{{ formatStock(pl.closingLoads, pl.product) }}</dd></div>
-        </dl>
-      } @else if (isAll() && readyPlans().length) {
-        <dl class="stats">
-          <div><dt>Working days</dt><dd>{{ workingDays() }}</dd></div>
-          <div><dt>Loads</dt><dd>{{ totals().loads }}</dd></div>
-          <div><dt>Avg loads / day</dt><dd>{{ formatAverage(totals().loads, workingDays()) }}</dd></div>
-          <div><dt>Busiest day</dt><dd>{{ totals().busiest }} loads</dd></div>
-        </dl>
-      } @else if (selectedProduct()) {
-        <p class="notice notice--warn">{{ missingInput(selectedProduct()!) }}</p>
-      }
-
-      @for (issue of issues(); track issue) {
-        <p class="notice notice--warn">{{ issue }}</p>
-      }
-
-      <div class="calendar">
-        <div class="calendar__row--head">
-          @for (name of weekdayNames; track name) {
-            <span class="weekday">{{ name }}</span>
-          }
-        </div>
-        <div class="calendar__body">
-          @for (cell of cells(); track $index) {
-            @if (cell) {
-              <button
-                type="button"
-                class="day"
-                [class.day--off]="!cell.day.working"
-                [class.day--extra]="cell.day.working && cell.day.overridden"
-                [class.day--holiday]="!cell.day.working && cell.day.overridden"
-                [class.day--today]="cell.isToday"
-                [class.day--counted]="cell.counted"
-                [attr.aria-label]="cell.day.date + (cell.day.working ? ', ' + cell.loads + ' loads' : ', day off') + (cell.counted ? ', stock counted' : '') + '. Open day.'"
-                (click)="openDayPanel(cell.day)"
-              >
-                <span class="day__top">
-                  <span class="day__date">{{ cell.day.day }}</span>
-                  @if (cell.counted) {
-                    <span class="day__tag day__tag--count" title="Stock counted">Count</span>
-                  } @else if (cell.day.overridden) {
-                    <span class="day__tag">{{ cell.day.working ? 'Extra' : 'Off' }}</span>
-                  }
-                </span>
-                @if (cell.unplanned) {
-                  <span class="day__meta">Not started</span>
-                } @else if (hasPlan()) {
-                  @if (cell.day.working) {
-                    <span class="day__loads">{{ cell.loads }}<span class="day__unit"> {{ cell.loads === 1 ? 'load' : 'loads' }}</span>@if (cell.capped) {<span class="day__capped" title="The daily limit held loads back">+</span>}</span>
-                  } @else if (!cell.day.overridden) {
-                    <span class="day__meta">Off</span>
-                  }
-                  @if (cell.stock !== null) {
-                    <span class="day__meta">{{ cell.counted ? 'Counted' : 'Stock' }} {{ cell.stock }}</span>
-                  }
-                  @for (b of cell.breakdown; track b.name) {
-                    <span class="day__meta day__breakdown">{{ b.name }}: {{ b.loads }}</span>
-                  }
-                } @else if (!cell.day.working && !cell.day.overridden) {
-                  <span class="day__meta">Off</span>
-                }
-              </button>
-            } @else {
-              <span class="day day--blank" aria-hidden="true"></span>
-            }
-          }
-        </div>
-      </div>
-
-      <div class="calendar-foot">
-        <p class="hint">
-          Click a day to mark it working or off, or to record the stock counted at the end of that day.
-          Every later day is re-planned from a count, so missed loads are caught up.
-          @if (hasPlan()) { <span class="legend">+ means the daily limit held loads back.</span> }
-        </p>
-        @if (hasOverrides()) {
-          <button type="button" class="link-button" (click)="resetMonth()">Reset days to Mon&ndash;Fri</button>
-        }
-      </div>
-    </section>
+    <!-- Files -------------------------------------------------------------------- -->
+    <app-files />
   }
 
   <!-- Day panel ------------------------------------------------------------------- -->

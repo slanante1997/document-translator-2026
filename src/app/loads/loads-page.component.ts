@@ -23,7 +23,13 @@ import {
   type Quantity,
   type Unit,
 } from './load-plan';
+import { FilesComponent } from '../files.component';
 import { LoadPlanStore, type SaveState } from './load-plan.store';
+import { StockChartComponent, type ChartPoint } from './stock-chart.component';
+import { StockpilePanelComponent, type StockStatus, type StockTile } from './stockpile-panel.component';
+
+/** Truck pips drawn in a calendar day before switching to "+n". */
+const MAX_PIPS = 8;
 
 /** Shows every product's loads summed per day. */
 const ALL = 'all';
@@ -55,6 +61,11 @@ interface Cell {
   unplanned: boolean;
   /** Per-product loads; only in the all-products view. */
   breakdown: Array<{ name: string; loads: number }>;
+  /** Truck pips: filled for loads leaving, hollow for loads the limit held back. */
+  pips: Array<'out' | 'held'>;
+  morePips: number;
+  /** End-of-day stock along the product's meter scale, 0-100; null in the all view. */
+  stockPct: number | null;
 }
 
 /** One product's line in the day panel. */
@@ -81,6 +92,7 @@ const oneDecimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }
  */
 @Component({
   selector: 'app-loads-page',
+  imports: [StockpilePanelComponent, StockChartComponent, FilesComponent],
   templateUrl: './loads-page.component.html',
   styleUrl: './loads-page.component.css',
 })
@@ -142,20 +154,30 @@ export class LoadsPageComponent {
     const all = this.isAll() ? this.readyPlans() : [];
 
     const cells: Array<Cell | null> = Array(days[0].weekday).fill(null);
+    const scaleMax = plan ? meterScale(plan) : 1;
     days.forEach((day, i) => {
       const d = plan?.days[i];
       const breakdown = all
         .map((p) => ({ name: p.product.name, loads: p.days[i].loads }))
         .filter((b) => b.loads > 0);
+      const loads = d ? d.loads : breakdown.reduce((sum, b) => sum + b.loads, 0);
+      const held = d ? d.heldLoads : all.reduce((sum, p) => sum + p.days[i].heldLoads, 0);
+      const pips: Array<'out' | 'held'> = [
+        ...Array<'out'>(Math.min(loads, MAX_PIPS)).fill('out'),
+        ...Array<'held'>(Math.max(0, Math.min(held, MAX_PIPS - loads))).fill('held'),
+      ];
       cells.push({
         day,
         isToday: day.date === this.todayIso,
-        loads: d ? d.loads : breakdown.reduce((sum, b) => sum + b.loads, 0),
+        loads,
         stock: d?.planned ? this.formatStock(d.closingLoads, plan!.product) : null,
         counted: d ? d.counted : all.some((p) => p.days[i].counted),
-        capped: d ? d.capped : all.some((p) => p.days[i].capped),
+        capped: held > 0,
         unplanned: d ? !d.planned : false,
         breakdown,
+        pips,
+        morePips: loads + held - pips.length,
+        stockPct: d?.planned ? pct(d.closingLoads, scaleMax) : null,
       });
     });
     while (cells.length % 7) cells.push(null);
@@ -172,6 +194,70 @@ export class LoadsPageComponent {
   });
 
   readonly hasOverrides = computed(() => this.days().some((d) => d.overridden));
+
+  /**
+   * The day the warehouse cards read stock for: today while viewing this
+   * month, otherwise the month's last day.
+   */
+  readonly asOfIndex = computed(() => {
+    const today = this.days().findIndex((d) => d.date === this.todayIso);
+    return today === -1 ? this.days().length - 1 : today;
+  });
+
+  readonly tiles = computed((): StockTile[] => {
+    const i = this.asOfIndex();
+    const day = this.days()[i];
+    const asOf = new Date(`${day.date}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+
+    return this.readyPlans().map((plan) => {
+      const d = plan.days[i];
+      const stock = d.planned ? d.closingLoads : 0;
+      const scaleMax = meterScale(plan);
+      const hauled = plan.workingDays ? plan.loads / plan.workingDays : 0;
+      const flowMax = Math.max(plan.perDayLoads, hauled) * 1.1 || 1;
+      return {
+        id: plan.product.id,
+        name: plan.product.name || 'Untitled',
+        status: stockStatus(stock, plan.targetLoads),
+        asOf,
+        stock: d.planned ? this.formatStock(stock, plan.product) : '—',
+        stockPct: pct(stock, scaleMax),
+        target: plan.targetLoads > 0 ? this.formatStock(plan.targetLoads, plan.product) : null,
+        targetPct: plan.targetLoads > 0 ? pct(plan.targetLoads, scaleMax) : null,
+        made: this.formatRate(plan.perDayLoads, plan.product),
+        madePct: pct(plan.perDayLoads, flowMax),
+        hauled: this.formatRate(hauled, plan.product),
+        hauledPct: pct(hauled, flowMax),
+        loadsToday: d.planned ? d.loads : null,
+        dayOff: d.planned && !d.working,
+        heldLoads: d.planned ? d.heldLoads : 0,
+      };
+    });
+  });
+
+  /** The selected product's month, for the stock chart. */
+  readonly chart = computed(() => {
+    const plan = this.plan();
+    if (!plan) return null;
+    let unit = this.unit() as string;
+    const points = plan.days.map((d): ChartPoint => {
+      const q = d.planned ? fromLoads(d.closingLoads, plan.product, this.unit()) : null;
+      if (q) unit = q.unit;
+      return {
+        date: d.date,
+        label: new Date(`${d.date}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }),
+        value: q ? q.value : null,
+        loads: d.loads,
+        working: d.working,
+        counted: d.counted,
+      };
+    });
+    const target = plan.targetLoads > 0 ? fromLoads(plan.targetLoads, plan.product, this.unit())?.value ?? null : null;
+    return { points, target, unit };
+  });
+
+  /** Product settings start folded once every product is complete. */
+  readonly settingsOpen = computed(() => !this.products().length || this.products().some((p) => !!missingInput(p)));
 
   /** The day panel's contents. */
   readonly openDay = computed(() => {
@@ -360,6 +446,11 @@ export class LoadsPageComponent {
     return q ? `${wholeNumber.format(q.value)} ${q.unit}` : '';
   }
 
+  formatRate(loads: number, product: Product): string {
+    const q = fromLoads(loads, product, this.unit());
+    return q ? `${oneDecimal.format(q.value)} ${q.unit}/day` : '';
+  }
+
   formatAverage(loads: number, days: number): string {
     return oneDecimal.format(days ? loads / days : 0);
   }
@@ -397,6 +488,25 @@ export class LoadsPageComponent {
       event.returnValue = '';
     }
   }
+}
+
+/**
+ * The top of a product's stock meter, in loads: room for the target plus two
+ * loads, stretched to fit the month's highest stock so a backlog never overflows.
+ */
+function meterScale(plan: ProductPlan): number {
+  return Math.max(plan.targetLoads + 2, plan.maxLoads, 1);
+}
+
+/** Below target is short; a full load or more waiting above it is a backlog. */
+function stockStatus(stock: number, target: number): StockStatus {
+  if (stock < target - 1e-6) return 'short';
+  if (stock >= target + 1 - 1e-6) return 'backlog';
+  return 'balanced';
+}
+
+function pct(value: number, max: number): number {
+  return Math.max(0, Math.min(100, (value / max) * 100));
 }
 
 /**

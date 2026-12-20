@@ -1,0 +1,59 @@
+<figure class="chart">
+  <figcaption class="chart__caption">Stock at end of day <span>({{ unit() }})</span></figcaption>
+
+  <div class="chart__frame">
+    <!-- Y axis ticks, in HTML so the text keeps its size. -->
+    <div class="chart__y" aria-hidden="true">
+      @for (t of scale().ticks; track t) {
+        <span [style.top.%]="y(t)">{{ tickLabel(t) }}</span>
+      }
+    </div>
+
+    <div class="chart__plot" (pointermove)="onPointerMove($event)" (pointerleave)="hover.set(null)">
+      <svg [attr.viewBox]="'0 0 ' + n() + ' 100'" preserveAspectRatio="none" aria-hidden="true">
+        @for (t of scale().ticks; track t) {
+          <line class="grid" x1="0" [attr.x2]="n()" [attr.y1]="y(t)" [attr.y2]="y(t)" />
+        }
+        <path class="area" [attr.d]="areaPath()" />
+        @if (targetY() !== null) {
+          <line class="target" x1="0" [attr.x2]="n()" [attr.y1]="targetY()" [attr.y2]="targetY()" />
+        }
+        <path class="line" [attr.d]="linePath()" />
+      </svg>
+
+      @if (targetY() !== null) {
+        <span class="chart__target-label" [style.top.%]="targetY()">Target</span>
+      }
+
+      @for (d of dots(); track d.date) {
+        <span class="dot" [style.left.%]="d.x" [style.top.%]="d.y" title="Counted"></span>
+      }
+
+      @if (tip(); as tp) {
+        <span class="crosshair" [style.left.%]="tp.x"></span>
+        @if (tp.y !== null) {
+          <span class="dot dot--hover" [style.left.%]="tp.x" [style.top.%]="tp.y"></span>
+        }
+        <span class="tooltip" [class.tooltip--flip]="tp.flip" [style.left.%]="tp.x">
+          <strong>{{ tp.point.label }}</strong>
+          @if (tp.stock) {
+            <span>Stock {{ tp.stock }}@if (tp.point.counted) { (counted)}</span>
+            <span>{{ tp.point.working ? tp.point.loads + (tp.point.loads === 1 ? ' load' : ' loads') + ' out' : 'Day off' }}</span>
+          } @else {
+            <span>Plan not started</span>
+          }
+        </span>
+      }
+    </div>
+
+    <div class="chart__x" aria-hidden="true">
+      @for (l of xLabels(); track l.x) {
+        <span [style.left.%]="l.x">{{ l.text }}</span>
+      }
+    </div>
+  </div>
+
+  @if (dots().length) {
+    <p class="chart__key"><span class="dot dot--key"></span> Stock counted that day</p>
+  }
+</figure>
