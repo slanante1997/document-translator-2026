@@ -801,3 +801,16 @@ select:focus-visible {
     display: none;
   }
 }
+
+/* Over the warehouse limit: the tag reads in error text, the bar in critical. */
+.day__tag--full {
+  color: var(--err-text);
+}
+
+.day__bar--full span {
+  background: var(--status-critical);
+}
+
+.backup-select {
+  width: auto;
+}

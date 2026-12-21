@@ -1,6 +1,6 @@
 import { Component, input, output } from '@angular/core';
 
-export type StockStatus = 'balanced' | 'backlog' | 'short';
+export type StockStatus = 'balanced' | 'backlog' | 'short' | 'full';
 
 /** One product's card, already worked out and formatted by the page. */
 export interface StockTile {
@@ -30,12 +30,18 @@ export interface StockTile {
   missedLoads: number;
   /** "Customer via Hauler", or empty when neither is set. */
   route: string;
+  /** Warehouse limit, formatted, or null for none. */
+  capacity: string | null;
+  capacityPct: number | null;
+  /** First upcoming day this month that ends over the limit, e.g. "Dec 23"; null if none (or already over). */
+  overFrom: string | null;
 }
 
 const STATUS_LABELS: Record<StockStatus, string> = {
   balanced: 'Balanced',
   backlog: 'Backlog',
   short: 'Short',
+  full: 'Over capacity',
 };
 
 /**

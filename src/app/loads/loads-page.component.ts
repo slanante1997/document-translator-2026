@@ -51,7 +51,7 @@ const STATUS_LABELS: Record<SaveState, string> = {
 
 type NumberField = 'tonsPerLoad' | 'balesPerLoad' | 'lbsPerBale' | 'maxLoadsPerDay';
 type TextField = 'customer' | 'hauler';
-type QuantityField = 'production' | 'targetStock';
+type QuantityField = 'production' | 'targetStock' | 'maxStock';
 
 interface Cell {
   day: CalendarDay;
@@ -77,6 +77,8 @@ interface Cell {
   morePips: number;
   /** End-of-day stock along the product's meter scale, 0-100; null in the all view. */
   stockPct: number | null;
+  /** End-of-day stock is over the warehouse limit (any product, in the all view). */
+  overCapacity: boolean;
 }
 
 /** One product's line in the day panel. */
@@ -203,6 +205,7 @@ export class LoadsPageComponent {
         missed,
         morePips: loads + missed + held - pips.length,
         stockPct: d?.planned ? pct(d.closingLoads, scaleMax) : null,
+        overCapacity: d ? d.overCapacity : all.some((p) => p.days[i].overCapacity),
       });
     });
     while (cells.length % 7) cells.push(null);
@@ -241,10 +244,13 @@ export class LoadsPageComponent {
       const scaleMax = meterScale(plan);
       const hauled = plan.haulingDays ? plan.loads / plan.haulingDays : 0;
       const flowMax = Math.max(plan.perDayLoads, hauled) * 1.1 || 1;
+      const capacity = plan.capacityLoads;
+      // The first day from here on that ends over the limit, this month.
+      const overFrom = plan.days.slice(i).find((x) => x.overCapacity)?.date ?? null;
       return {
         id: plan.product.id,
         name: plan.product.name || 'Untitled',
-        status: stockStatus(stock, plan.targetLoads),
+        status: stockStatus(stock, plan.targetLoads, d.planned && d.overCapacity),
         asOf,
         stock: d.planned ? this.formatStock(stock, plan.product) : '—',
         stockPct: pct(stock, scaleMax),
@@ -259,6 +265,9 @@ export class LoadsPageComponent {
         productionOnly: d.planned && d.working && !d.hauling,
         heldLoads: d.planned ? d.heldLoads : 0,
         missedLoads: plan.missedLoads,
+        capacity: capacity !== null ? this.formatStock(capacity, plan.product) : null,
+        capacityPct: capacity !== null ? pct(capacity, scaleMax) : null,
+        overFrom: overFrom && !(d.planned && d.overCapacity) ? shortDate(overFrom) : null,
         route: [plan.product.customer, plan.product.hauler].filter(Boolean).join(' via '),
       };
     });
@@ -283,7 +292,8 @@ export class LoadsPageComponent {
       };
     });
     const target = plan.targetLoads > 0 ? fromLoads(plan.targetLoads, plan.product, this.unit())?.value ?? null : null;
-    return { points, target, unit };
+    const capacity = plan.capacityLoads !== null ? fromLoads(plan.capacityLoads, plan.product, this.unit())?.value ?? null : null;
+    return { points, target, capacity, unit };
   });
 
   /** Product settings start folded once every product is complete. */
@@ -471,6 +481,38 @@ export class LoadsPageComponent {
 
   readonly commodityNote = signal<string | null>(null);
 
+  /** Days with a start-of-day backup; null until asked for. */
+  readonly backups = signal<string[] | null>(null);
+  readonly backupNote = signal<string | null>(null);
+
+  async showBackups(): Promise<void> {
+    this.backupNote.set(null);
+    try {
+      this.backups.set(await this.store.listBackups());
+    } catch (err) {
+      this.backupNote.set(err instanceof Error ? err.message : 'Could not list backups.');
+    }
+  }
+
+  async restoreBackup(select: HTMLSelectElement): Promise<void> {
+    const day = select.value;
+    if (!day) return;
+    const label = this.backupLabel(day);
+    if (!confirm(`Replace the whole plan with how it stood at the start of ${label}? Changes made since then are lost (today's start-of-day backup still has them).`)) {
+      return;
+    }
+    try {
+      await this.store.restoreBackup(day);
+      this.backupNote.set(`Restored the plan from the start of ${label}.`);
+    } catch (err) {
+      this.backupNote.set(err instanceof Error ? err.message : 'Could not restore that backup.');
+    }
+  }
+
+  backupLabel(day: string): string {
+    return new Date(`${day}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', year: 'numeric' });
+  }
+
   addCommodities(): void {
     const added = this.store.addCommodities(this.year(), this.month());
     this.commodityNote.set(
@@ -602,14 +644,22 @@ export class LoadsPageComponent {
  * loads, stretched to fit the month's highest stock so a backlog never overflows.
  */
 function meterScale(plan: ProductPlan): number {
-  return Math.max(plan.targetLoads + 2, plan.maxLoads, 1);
+  return Math.max(plan.targetLoads + 2, plan.maxLoads, plan.capacityLoads ?? 0, 1);
 }
 
-/** Below target is short; a full load or more waiting above it is a backlog. */
-function stockStatus(stock: number, target: number): StockStatus {
+/**
+ * Over the warehouse limit trumps everything; below target is short; a full
+ * load or more waiting above target is a backlog.
+ */
+function stockStatus(stock: number, target: number, overCapacity: boolean): StockStatus {
+  if (overCapacity) return 'full';
   if (stock < target - 1e-6) return 'short';
   if (stock >= target + 1 - 1e-6) return 'backlog';
   return 'balanced';
+}
+
+function shortDate(iso: string): string {
+  return new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 function pct(value: number, max: number): number {

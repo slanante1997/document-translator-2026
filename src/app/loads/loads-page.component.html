@@ -124,6 +124,9 @@
           @if (pl.missedLoads) {
             <div><dt>Missed loads</dt><dd>{{ pl.missedLoads }}</dd></div>
           }
+          @if (pl.overCapacityDays) {
+            <div><dt>Days over capacity</dt><dd>{{ pl.overCapacityDays }}</dd></div>
+          }
         </dl>
       } @else if (isAll() && readyPlans().length) {
         <dl class="stats">
@@ -149,7 +152,7 @@
       }
 
       @if (chart(); as c) {
-        <app-stock-chart [points]="c.points" [target]="c.target" [unit]="c.unit" />
+        <app-stock-chart [points]="c.points" [target]="c.target" [capacity]="c.capacity" [unit]="c.unit" />
       }
 
       <div class="calendar">
@@ -186,6 +189,9 @@
                       @if (cell.counted) {
                         <span class="day__tag day__tag--count" title="Stock counted">Count</span>
                       }
+                      @if (cell.overCapacity) {
+                        <span class="day__tag day__tag--full" title="Stock ends the day over the warehouse limit">Full</span>
+                      }
                     </span>
                   </span>
                   @if (cell.unplanned) {
@@ -208,7 +214,7 @@
                       <span class="day__meta">{{ cell.counted ? 'Counted' : 'Stock' }} {{ cell.stock }}</span>
                     }
                     @if (cell.stockPct !== null) {
-                      <span class="day__bar" aria-hidden="true"><span [style.width.%]="cell.stockPct"></span></span>
+                      <span class="day__bar" [class.day__bar--full]="cell.overCapacity" aria-hidden="true"><span [style.width.%]="cell.stockPct"></span></span>
                     }
                     @for (b of cell.breakdown; track b.name) {
                       <span class="day__meta day__breakdown">{{ b.name }}: {{ b.loads }}</span>
@@ -314,6 +320,18 @@
                 (input)="setNumber(p, 'maxLoadsPerDay', $event)" />
             </label>
             <label class="field">
+              <span class="field__label">Warehouse space</span>
+              <span class="combo">
+                <input type="text" inputmode="decimal" placeholder="No limit" [value]="p.maxStock?.value ?? ''"
+                  (input)="setQuantity(p, 'maxStock', $event)" />
+                <select [value]="p.maxStock?.unit ?? pendingQuantityUnit(p, 'maxStock')"
+                  (change)="setQuantityUnit(p, 'maxStock', $event)" aria-label="Warehouse space unit">
+                  <option value="t">t</option>
+                  <option value="bales">bales</option>
+                </select>
+              </span>
+            </label>
+            <label class="field">
               <span class="field__label">Customer</span>
               <input type="text" placeholder="Who buys it" [value]="p.customer" (input)="setText(p, 'customer', $event)" />
             </label>
@@ -352,6 +370,26 @@
           a blank tons or bales per load is worked out from the other, as the daily inventory sheet does.
         </p>
       }
+
+      <div class="add-row">
+        @if (backups(); as days) {
+          @if (days.length) {
+            <label class="sr-only" for="backup-day">Backup to restore</label>
+            <select #backupDay id="backup-day" class="backup-select">
+              @for (d of days; track d) {
+                <option [value]="d">Start of {{ backupLabel(d) }}</option>
+              }
+            </select>
+            <button type="button" class="row-button" (click)="restoreBackup(backupDay)">Restore</button>
+          } @else {
+            <span class="hint">No backups yet. One is kept each day, from that day's first change.</span>
+          }
+        } @else {
+          <button type="button" class="row-button" (click)="showBackups()"
+            title="The plan as it stood at the start of each of the last 60 days">Daily backups&hellip;</button>
+        }
+        @if (backupNote(); as note) { <span class="hint" role="status">{{ note }}</span> }
+      </div>
     </details>
 
     <!-- Files -------------------------------------------------------------------- -->

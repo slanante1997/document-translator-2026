@@ -190,6 +190,13 @@ months, and stock counts correct it as reality drifts from the plan.
   which catches up. Missed loads show as grey pips, in the product's stats and
   on its warehouse card. **All went as planned** records the planned loads for
   every product in one click.
+- **Warehouse space.** An optional limit per product, in tons or bales. The
+  plan cannot haul more than the trucks take, so the limit warns rather than
+  reschedules: days that end over it are tagged **Full** on the calendar, drawn
+  as a red line on the stock chart, counted in the product's stats, and the
+  warehouse card shows a second tick on the stock meter, an **Over capacity**
+  badge when stock is over, and "Over capacity from Dec 29 at this rate" when
+  the plan gets there later in the month.
 - **The rule** ([load-plan.ts](src/app/loads/load-plan.ts)). Each working day
   adds that day's production, then ships every full truckload above the target
   stock, up to the daily limit. Stock never drops below target, and unless the
@@ -222,6 +229,11 @@ months, and stock counts correct it as reality drifts from the plan.
   on and Azure refuses it if the stored copy has moved on, so two devices
   cannot silently overwrite each other; the page then asks which copy to keep.
   Data from the first, browser-only version is imported on the first unlock.
+- **Daily backups.** Before the first save of each day (the browser's local
+  day), the stored plan is copied to `history/<day>.json`, so each copy is how
+  the plan stood that morning. The last 60 are kept. **Daily backups…** in
+  Product settings lists them and restores one; a restore is an ordinary save,
+  so the next morning's backup can undo it too.
 
 ---
 
@@ -315,6 +327,10 @@ A `.env` already exists with placeholder Azure values and a freshly generated
 npm install
 npm start                # http://localhost:8888 — UI *and* functions
 ```
+
+The scheduling rules have unit tests in
+[load-plan.spec.ts](src/app/loads/load-plan.spec.ts); run them with
+`npx ng test --watch=false --browsers=ChromeHeadless` (needs Chrome).
 
 `npm start` runs `netlify dev`, which serves the Angular dev server and the
 functions together so `/api/*` resolves. Plain `ng serve` (`npm run start:ui`,

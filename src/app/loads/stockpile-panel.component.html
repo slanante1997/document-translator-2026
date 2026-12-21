@@ -12,7 +12,8 @@
             @switch (t.status) {
               @case ('balanced') { <path d="M3.5 8.5l3 3 6-7" /> }
               @case ('backlog') { <path d="M8 13V3M4 7l4-4 4 4" /> }
-              @case ('short') { <path d="M8 3v6M8 12.5v.5" /> }
+              @case ('short') { <path d="M8 3v10M4 9l4 4 4-4" /> }
+              @case ('full') { <path d="M8 3v6M8 12.5v.5" /> }
             }
           </svg>
           {{ statusLabels[t.status] }}
@@ -31,9 +32,22 @@
           @if (t.targetPct !== null) {
             <span class="meter__target" [style.left.%]="t.targetPct" title="Target"></span>
           }
+          @if (t.capacityPct !== null) {
+            <span class="meter__target meter__target--cap" [style.left.%]="t.capacityPct" title="Warehouse space"></span>
+          }
         </span>
-        @if (t.target) {
-          <span class="meter__note">Target {{ t.target }}</span>
+        @if (t.target || t.capacity) {
+          <span class="meter__note">
+            @if (t.target) { Target {{ t.target }} }
+            @if (t.target && t.capacity) { &middot; }
+            @if (t.capacity) { Space {{ t.capacity }} }
+          </span>
+        }
+        @if (t.overFrom) {
+          <span class="meter__warn">
+            <i class="meter__warn-mark" aria-hidden="true"></i>
+            Over capacity from {{ t.overFrom }} at this rate
+          </span>
         }
       </span>
 

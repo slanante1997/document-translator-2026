@@ -158,7 +158,8 @@ export class LoadPlanStore {
       const res = await fetch('/api/planner', {
         method: 'PUT',
         headers: { 'content-type': 'application/json', ...keyHeader(key) },
-        body: JSON.stringify({ plan: this.data(), baseEtag: this.etag, force }),
+        // The local date names the day whose start-of-day backup this save may create.
+        body: JSON.stringify({ plan: this.data(), baseEtag: this.etag, force, day: localDate() }),
       });
       if (res.status === 401) throw new UnauthorizedError('Incorrect password.');
       if (res.status === 409) throw new ConflictError();
@@ -189,6 +190,30 @@ export class LoadPlanStore {
     } finally {
       this.saving = false;
     }
+  }
+
+  /** Days with a start-of-day backup on the server, newest first. */
+  async listBackups(): Promise<string[]> {
+    const key = this.key;
+    if (!key) return [];
+    const res = await fetch('/api/planner?backups', { headers: keyHeader(key), cache: 'no-store' });
+    if (res.status === 401) throw new UnauthorizedError('Incorrect password.');
+    return (await readJson<{ backups: string[] }>(res, 'Could not list backups')).backups;
+  }
+
+  /**
+   * Replaces the plan with how it stood at the start of `day`. It goes through
+   * the normal save, so it is itself undoable from the next day's backup.
+   */
+  async restoreBackup(day: string): Promise<void> {
+    const key = this.key;
+    if (!key) return;
+    const res = await fetch(`/api/planner?backup=${encodeURIComponent(day)}`, { headers: keyHeader(key), cache: 'no-store' });
+    if (res.status === 401) throw new UnauthorizedError('Incorrect password.');
+    const body = await readJson<{ plan: unknown }>(res, 'Could not load that backup');
+    const restored = normalise(body.plan);
+    if (!restored) throw new Error('That backup is not a plan this version can read.');
+    this.update(() => restored);
   }
 
   /** Conflict resolution: discard local changes and take the stored copy. */
@@ -241,6 +266,7 @@ export class LoadPlanStore {
       balesPerLoad: null,
       targetStock: null,
       maxLoadsPerDay: null,
+      maxStock: null,
       lbsPerBale: null,
       customer: '',
       hauler: '',
@@ -298,6 +324,7 @@ export class LoadPlanStore {
       lbsPerBale: c.lbsPerBale,
       targetStock: null,
       maxLoadsPerDay: null,
+      maxStock: null,
       customer: '',
       hauler: '',
     }));
@@ -341,7 +368,7 @@ function normalise(raw: unknown): PlannerData | null {
     version: 2,
     // Products saved before a field existed get its blank value.
     products: Array.isArray(plan.products)
-      ? plan.products.map((p): Product => ({ lbsPerBale: null, customer: '', hauler: '', ...(p as Partial<Product>) }) as Product)
+      ? plan.products.map((p): Product => ({ lbsPerBale: null, maxStock: null, customer: '', hauler: '', ...(p as Partial<Product>) }) as Product)
       : [],
     workingDays: plan.workingDays && typeof plan.workingDays === 'object' ? plan.workingDays : {},
     counts: plan.counts && typeof plan.counts === 'object' ? plan.counts : {},
@@ -385,6 +412,7 @@ function readLegacy(): PlannerData | null {
         balesPerLoad: null,
         targetStock: target ? { value: target, unit: 't' } : null,
         maxLoadsPerDay: null,
+        maxStock: null,
         lbsPerBale: null,
         customer: '',
         hauler: '',
@@ -403,6 +431,12 @@ function forgetLegacy(): void {
   } catch {
     /* nothing stored */
   }
+}
+
+/** Today in the browser's time zone, as YYYY-MM-DD. */
+function localDate(): string {
+  const now = new Date();
+  return isoDate(now.getFullYear(), now.getMonth(), now.getDate());
 }
 
 function newId(): string {

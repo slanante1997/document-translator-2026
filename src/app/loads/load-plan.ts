@@ -46,6 +46,12 @@ export interface Product {
   targetStock: Quantity | null;
   /** Most loads hauled in one day; blank means no limit. */
   maxLoadsPerDay: number | null;
+  /**
+   * Most stock the warehouse has room for; blank means no limit. The plan
+   * cannot ship more than haulers take, so this only warns - it marks the days
+   * stock goes over so they can be dealt with before they happen.
+   */
+  maxStock: Quantity | null;
   /** Who usually buys it, for the load list. */
   customer: string;
   /** Who usually hauls it, for the load list. */
@@ -117,6 +123,8 @@ export interface DayPlan {
   capped: boolean;
   /** How many full loads the daily limit kept back. */
   heldLoads: number;
+  /** End-of-day stock is above the warehouse limit. */
+  overCapacity: boolean;
 }
 
 export interface ProductPlan {
@@ -138,6 +146,10 @@ export interface ProductPlan {
   closingLoads: number;
   minLoads: number;
   maxLoads: number;
+  /** Warehouse limit in loads, or null for none. */
+  capacityLoads: number | null;
+  /** Days this month that end over the warehouse limit. */
+  overCapacityDays: number;
   /** Things the user should fix, e.g. a count in bales with no bales per load. */
   issues: string[];
 }
@@ -267,6 +279,12 @@ export function planProduct(
     else target = Math.max(0, t);
   }
   const cap = positive(product.maxLoadsPerDay) ? Math.floor(product.maxLoadsPerDay!) : Infinity;
+  let capacity: number | null = null;
+  if (product.maxStock) {
+    const c = toLoads(product.maxStock, product);
+    if (c === null) issues.push(`Warehouse space is in ${product.maxStock.unit}, but there is no ${product.maxStock.unit} per load.`);
+    else if (c > 0) capacity = c;
+  }
 
   // Counts converted to loads, dropping any that cannot be.
   const counted = new Map<string, number>();
@@ -306,6 +324,7 @@ export function planProduct(
           counted: false,
           capped: false,
           heldLoads: 0,
+          overCapacity: false,
         });
       }
       continue;
@@ -351,6 +370,8 @@ export function planProduct(
         counted: count !== undefined,
         capped: held > 0,
         heldLoads: held,
+        // A hair of tolerance so stock sitting exactly at the limit is not "over".
+        overCapacity: capacity !== null && stock > capacity + EPSILON,
       });
     }
   }
@@ -367,6 +388,8 @@ export function planProduct(
     producedLoads: live.filter((d) => d.working).length * perDay,
     loads: live.reduce((sum, d) => sum + d.loads, 0),
     missedLoads: live.reduce((sum, d) => sum + d.missedLoads, 0),
+    capacityLoads: capacity,
+    overCapacityDays: live.filter((d) => d.overCapacity).length,
     openingLoads,
     closingLoads: closing.length ? closing[closing.length - 1] : 0,
     minLoads: closing.length ? Math.min(openingLoads, ...closing) : 0,

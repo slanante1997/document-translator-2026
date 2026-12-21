@@ -31,6 +31,8 @@ const wholeNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 
 export class StockChartComponent {
   readonly points = input.required<ChartPoint[]>();
   readonly target = input<number | null>(null);
+  /** Warehouse limit in the display unit, or null for none. */
+  readonly capacity = input<number | null>(null);
   readonly unit = input.required<string>();
 
   /** Index of the hovered day. */
@@ -41,7 +43,7 @@ export class StockChartComponent {
   /** A clean top value and 3-5 evenly spaced ticks under it. */
   readonly scale = computed(() => {
     const values = this.points().flatMap((p) => (p.value === null ? [] : [p.value]));
-    const top = Math.max(1, this.target() ?? 0, ...values) * 1.1;
+    const top = Math.max(1, this.target() ?? 0, this.capacity() ?? 0, ...values) * 1.1;
     const step = niceStep(top / 4);
     const max = Math.ceil(top / step) * step;
     const ticks: number[] = [];
@@ -72,6 +74,11 @@ export class StockChartComponent {
   readonly targetY = computed(() => {
     const t = this.target();
     return t === null || t <= 0 ? null : this.y(t);
+  });
+
+  readonly capacityY = computed(() => {
+    const c = this.capacity();
+    return c === null || c <= 0 ? null : this.y(c);
   });
 
   readonly dots = computed(() =>

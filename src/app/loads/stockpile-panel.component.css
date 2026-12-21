@@ -190,3 +190,26 @@
     transition: none;
   }
 }
+
+.status[data-status='full'] svg { background: var(--status-critical); }
+
+/* Warehouse limit: the same tick as the target, set off by a gap in the middle. */
+.meter__target--cap {
+  background: linear-gradient(var(--text) 35%, transparent 35% 65%, var(--text) 65%);
+}
+
+.meter__warn {
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 0.8125rem;
+  color: var(--text);
+}
+
+.meter__warn-mark {
+  width: 8px;
+  height: 8px;
+  flex-shrink: 0;
+  background: var(--status-critical);
+  border-radius: 50%;
+}

@@ -161,3 +161,10 @@
   font-size: 0.75rem;
   color: var(--text-muted);
 }
+
+/* The warehouse limit: a status-critical hairline, named by its label. */
+.capacity {
+  stroke: var(--status-critical);
+  stroke-width: 1.5;
+  vector-effect: non-scaling-stroke;
+}
