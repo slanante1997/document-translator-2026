@@ -149,14 +149,14 @@ months, and stock counts correct it as reality drifts from the plan.
 
 - **Products.** Each has an average production per working day, a load size
   in **tons per load**, **bales per load** or both, an optional **lbs per
-  bale**, an optional target stock to keep on hand, an optional **max loads
-  per day**, a **customer** and **hauler** for the load list, and the date its
-  plan starts (with an empty warehouse unless a count says otherwise).
+  bale**, an optional target stock to keep on hand, a **customer** and
+  **hauler** for the load list, and the date its plan starts (with an empty
+  warehouse unless a count says otherwise).
 - **Bale weight.** With lbs per bale, a blank tons or bales per load is worked
   out from the other (tons = bales x lbs / 2000), the same arithmetic as the
   plant's Daily Inventory sheet; the blank field shows the derived value.
-- **Loads as a unit.** Besides tons and bales, production, target, warehouse
-  space and stock counts can be given in **loads** - a count of "loads on the
+- **Loads as a unit.** Besides tons and bales, production, target and stock
+  counts can be given in **loads** - a count of "loads on the
   floor" needs no load size at all.
 - **Per load and days to make a load.** Each warehouse card and each product
   in settings shows one load in tons and bales, and how many working days it
@@ -190,30 +190,24 @@ months, and stock counts correct it as reality drifts from the plan.
   it. Entering bales shows the tons and loads beside it, like the inventory
   sheet's Tons and Total Loads columns. **Count today** (top of the page) opens
   today's panel for every product.
-- **Loads hauled.** The day panel also takes the loads that actually left, per
-  product. A recorded number replaces the plan for that day - also on a weekend
-  or day off - so a missed truck leaves its stock for the next hauling day,
-  which catches up. Missed loads show as grey pips, in the product's stats and
-  on its warehouse card. **All went as planned** records the planned loads for
-  every product in one click.
-- **Warehouse space.** An optional limit per product, in tons or bales. The
-  plan cannot haul more than the trucks take, so the limit warns rather than
-  reschedules: days that end over it are tagged **Full** on the calendar, drawn
-  as a red line on the stock chart, counted in the product's stats, and the
-  warehouse card shows a second tick on the stock meter, an **Over capacity**
-  badge when stock is over, and "Over capacity from Dec 29 at this rate" when
-  the plan gets there later in the month.
+- **Changing a day's loads.** Click a day and type a number in a product's
+  **Loads** box (the grey number is the plan). That number replaces the plan
+  for the day - also on a weekend or day off - and the rest of that month
+  re-plans straight away, locked like a recalculation, so later days absorb the
+  change and stock still ends the month as near target as whole loads allow.
+  The day is tagged **Set** on the calendar; **Back to plan** (or clearing the
+  box) undoes it. Recalculate keeps days set by hand as they are.
 - **The live rule** ([load-plan.ts](src/app/loads/load-plan.ts)). Until a
   month is recalculated, each working day adds that day's production, then
-  ships every full truckload above the target stock, up to the daily limit, and
-  re-plans with every edit. Loads come out as evenly as whole trucks allow
+  ships every full truckload above the target stock, and re-plans with every
+  edit. Loads come out as evenly as whole trucks allow
   (60 t/day in 25 t loads ships 2, 2, 3, 2, 3, ...).
 - **Recalculate and lock.** **Recalculate** (calendar header) opens a panel
   with each product's projected **loads on floor**; type a fresh count where
   you have one (counted at the start or end of today) and it previews the rest
   of the month: the loads to ship, spread evenly over the hauling days left so
-  stock ends the month as close to target as the daily limit and the stock on
-  the floor allow, and the month-end stock that gives. Applying it saves the
+  stock ends the month as close to target as whole loads and the stock on the
+  floor allow, and the month-end stock that gives. Applying it saves the
   counts and **locks** those planned loads. After that, edits still update
   stock, warnings and the chart, but locked loads stay put, so booked trucks do
   not shift; a banner shows when a recalculation would now change the plan.
@@ -221,16 +215,17 @@ months, and stock counts correct it as reality drifts from the plan.
 - **Warehouse panel.** One card per product with three meters: stock on the
   day (today, or month-end for other months) against its target, production in
   and average loads out per day. A badge reads **Balanced**, **Backlog** (a
-  full load or more waiting, usually the daily limit or missed loads) or
+  full load or more waiting) or
   **Short** (a count came in under target), always as icon plus label.
 - **Views.** One product at a time, with a chart of end-of-day stock against
   the target (counted days marked) and a thin stock bar in each calendar day;
-  or all products with total trucks per day. Trucks show as pips: filled for
-  loads leaving, hollow for loads the daily limit held back, grey for missed.
+  or all products with total trucks per day. Each truck leaving shows as a pip,
+  and every day shows the stock left on the floor in **loads**, which compares
+  across products where tons do not.
   **Download CSV** exports the month for Excel. **Load list** exports planned
   loads from today on, one row per truck, in the shipping planner sheet's
   columns (P/L, Time, Hauler, Product, Customer, Shipping Date, Load ID,
-  Notes), ready to paste in; days with recorded hauls are left out.
+  Notes), ready to paste in; days set by hand are left out.
 - **Colours.** Stock is blue, production teal and loads out orange everywhere
   (`--flow-*` in [styles.css](src/styles.css)); the three were checked for
   colour-blind and normal-vision separation against both light and dark cards.

@@ -1,6 +1,6 @@
 import { Component, input, output } from '@angular/core';
 
-export type StockStatus = 'balanced' | 'backlog' | 'short' | 'full';
+export type StockStatus = 'balanced' | 'backlog' | 'short';
 
 /** One product's card, already worked out and formatted by the page. */
 export interface StockTile {
@@ -24,28 +24,18 @@ export interface StockTile {
   dayOff: boolean;
   /** The as-of day is a weekend make-up day (production only, no hauling). */
   productionOnly: boolean;
-  /** Full loads waiting because of the daily limit. */
-  heldLoads: number;
-  /** Planned loads recorded as not hauled this month. */
-  missedLoads: number;
   /** "Customer via Hauler", or empty when neither is set. */
   route: string;
   /** One load in tons and bales, e.g. "30.3 t · 42.3 bales". */
   perLoad: string;
   /** Working days to produce one load, formatted. */
   daysToLoad: string;
-  /** Warehouse limit, formatted, or null for none. */
-  capacity: string | null;
-  capacityPct: number | null;
-  /** First upcoming day this month that ends over the limit, e.g. "Dec 23"; null if none (or already over). */
-  overFrom: string | null;
 }
 
 const STATUS_LABELS: Record<StockStatus, string> = {
   balanced: 'Balanced',
   backlog: 'Backlog',
   short: 'Short',
-  full: 'Over capacity',
 };
 
 /**

@@ -33,8 +33,6 @@ function product(overrides: Partial<Product> = {}): Product {
     balesPerLoad: null,
     lbsPerBale: null,
     targetStock: null,
-    maxLoadsPerDay: null,
-    maxStock: null,
     customer: '',
     hauler: '',
     ...overrides,
@@ -83,13 +81,6 @@ describe('planProduct', () => {
     }
   });
 
-  it('holds loads back at the daily limit and reports how many', () => {
-    const pl = plan(product({ maxLoadsPerDay: 1 }));
-    expect(loadsOn(pl, [1, 2, 3])).toEqual([1, 1, 1]);
-    expect(pl.days[1].heldLoads).toBeGreaterThan(0);
-    expect(pl.days[1].capped).toBeTrue();
-  });
-
   it('produces but does not haul on a weekend make-up day', () => {
     // Saturday Dec 5 marked working.
     const pl = plan(product(), { overrides: { '2026-12-05': true } });
@@ -117,22 +108,21 @@ describe('planProduct', () => {
     expect(pl.days[9].loads).toBe(7);
   });
 
-  it('uses recorded hauls instead of the plan and catches up missed loads', () => {
+  it('uses loads set by hand instead of the plan, and the live rule catches up', () => {
     const base = plan(product());
     const pl = plan(product(), { hauled: { '2026-12-02': 0 } });
     const dec2 = pl.days[1];
     expect(dec2.actualLoads).toBe(0);
     expect(dec2.loads).toBe(0);
-    expect(dec2.missedLoads).toBe(base.days[1].loads);
-    expect(pl.missedLoads).toBe(base.days[1].loads);
-    // The next day ships what was missed as well as its own.
+    expect(dec2.plannedLoads).toBe(base.days[1].loads);
+    // Without a lock, the next day ships what was held over as well as its own.
     expect(pl.days[2].loads).toBe(base.days[1].loads + base.days[2].loads);
   });
 
-  it('counts a truck recorded on a day with nothing planned', () => {
+  it('counts loads set by hand on a day with nothing planned', () => {
     const pl = plan(product(), { hauled: { '2026-12-05': 1 } }); // a Saturday
     expect(pl.days[4].loads).toBe(1);
-    expect(pl.days[4].missedLoads).toBe(0);
+    expect(pl.days[4].plannedLoads).toBe(0);
   });
 
   it('carries stock from one month into the next', () => {
@@ -147,25 +137,10 @@ describe('planProduct', () => {
     expect(pl.days[14].planned).toBeTrue();
   });
 
-  it('flags days that end over the warehouse limit', () => {
-    // One truck a day takes 25 t of 60 t made, so stock climbs 35 t a working
-    // day and passes the 100 t of space within the first week.
-    const pl = plan(product({ maxLoadsPerDay: 1, maxStock: { value: 100, unit: 't' } }));
-    const over = pl.days.filter((d) => d.overCapacity);
-    expect(pl.capacityLoads).toBe(4);
-    expect(over.length).toBe(pl.overCapacityDays);
-    expect(over.length).toBeGreaterThan(0);
-    for (const d of over) expect(d.closingLoads).toBeGreaterThan(4);
-    expect(plan(product()).overCapacityDays).toBe(0);
-  });
-
-  it('reports counts and limits it cannot convert instead of guessing', () => {
-    const pl = plan(product({ maxStock: { value: 10, unit: 'bales' } }), {
-      counts: { '2026-12-09': { value: 50, unit: 'bales' } },
-    });
-    expect(pl.issues.length).toBe(2);
+  it('reports counts it cannot convert instead of guessing', () => {
+    const pl = plan(product(), { counts: { '2026-12-09': { value: 50, unit: 'bales' } } });
+    expect(pl.issues.length).toBe(1);
     expect(pl.days[8].counted).toBeFalse();
-    expect(pl.capacityLoads).toBeNull();
   });
 
   it('returns null until production and a load size are known', () => {
@@ -289,10 +264,8 @@ describe('locked schedule and recalculation', () => {
     expect(after.closingLoads).toBeLessThan(3);
   });
 
-  it('stays within the daily limit and what is on the floor', () => {
-    const capped = recalculateMonth({ ...p, maxLoadsPerDay: 3 }, counts, {}, {}, {}, '2026-12-21')!;
-    expect(Math.max(...Object.values(capped))).toBe(3);
-    // Nothing on the floor and little made: never ships loads that do not exist yet.
+  it('never ships loads that are not on the floor yet', () => {
+    // Nothing on the floor and little made.
     const thin = product({ production: { value: 10, unit: 't' } });
     const sched = recalculateMonth(thin, { '2026-12-20': { value: 0, unit: 'loads' } }, {}, {}, {}, '2026-12-21')!;
     const after = planProduct(thin, { '2026-12-20': { value: 0, unit: 'loads' } }, {}, DEC.year, DEC.month, {}, sched)!;
@@ -300,7 +273,7 @@ describe('locked schedule and recalculation', () => {
     expect(Object.values(sched).reduce((a, b) => a + b, 0)).toBe(Math.floor((9 * 10) / 25));
   });
 
-  it('leaves days with recorded hauls out and counts them as shipped', () => {
+  it('leaves days set by hand out and counts their loads as shipped', () => {
     const schedule = recalculateMonth(p, counts, {}, { '2026-12-21': 5 }, {}, '2026-12-21')!;
     expect('2026-12-21' in schedule).toBeFalse();
     expect(Object.values(schedule).reduce((a, b) => a + b, 0)).toBe(24);
@@ -318,5 +291,22 @@ describe('locked schedule and recalculation', () => {
     const schedule = recalculateMonth(p, counts, { '2026-12-26': true, '2026-12-25': false }, {}, {}, '2026-12-21')!;
     expect('2026-12-26' in schedule).toBeFalse();
     expect('2026-12-25' in schedule).toBeFalse();
+  });
+
+  it('re-plans the days after a day edited by hand to still end near target', () => {
+    const original = recalculateMonth(p, counts, {}, {}, {}, '2026-12-21')!;
+    // Dec 22 set to 0 by hand, then the rest of the month re-planned from Dec 23,
+    // the way the day panel does it.
+    const hand = { '2026-12-22': 0 };
+    const locked = { '2026-12-21': original['2026-12-21'] };
+    const rest = recalculateMonth(p, counts, {}, hand, locked, '2026-12-23')!;
+    const after = planProduct(p, counts, {}, DEC.year, DEC.month, hand, { ...locked, ...rest })!;
+    expect(after.days[21].loads).toBe(0);
+    // The loads Dec 22 would have shipped move onto the following days...
+    const sum = (o: Record<string, number>) => Object.values(o).reduce((a, b) => a + b, 0);
+    expect(sum(rest) + locked['2026-12-21']).toBe(sum(original));
+    // ...so the month still ends just above the 2-load target.
+    expect(after.closingLoads).toBeGreaterThanOrEqual(2 - 1e-9);
+    expect(after.closingLoads).toBeLessThan(3);
   });
 });

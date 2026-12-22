@@ -53,19 +53,26 @@ const STATUS_LABELS: Record<SaveState, string> = {
   conflict: 'Not saved',
 };
 
-type NumberField = 'tonsPerLoad' | 'balesPerLoad' | 'lbsPerBale' | 'maxLoadsPerDay';
+type NumberField = 'tonsPerLoad' | 'balesPerLoad' | 'lbsPerBale';
 type TextField = 'customer' | 'hauler';
-type QuantityField = 'production' | 'targetStock' | 'maxStock';
+type QuantityField = 'production' | 'targetStock';
 
 interface Cell {
   day: CalendarDay;
   isToday: boolean;
   /** Loads for the selected product, or the total across products. */
   loads: number;
+  /**
+   * End-of-day stock in loads, e.g. "2.8 loads left" - comparable across
+   * products, unlike tons. Summed over products in the all view; null before
+   * any plan starts.
+   */
+  remaining: string | null;
   /** End-of-day stock for a single product, formatted. */
   stock: string | null;
   counted: boolean;
-  capped: boolean;
+  /** Loads were set by hand on this day (for any product, in the all view). */
+  edited: boolean;
   /** Before the product's plan starts. */
   unplanned: boolean;
   /** Weekend working day: production runs, no haulers scheduled. */
@@ -74,15 +81,11 @@ interface Cell {
   comment: string;
   /** Per-product loads; only in the all-products view. */
   breakdown: Array<{ name: string; loads: number }>;
-  /** Loads planned but recorded as not hauled. */
-  missed: number;
-  /** Truck pips: filled for loads leaving, hollow for loads the limit held back, grey for missed. */
-  pips: Array<'out' | 'held' | 'missed'>;
+  /** One pip per truck leaving, up to MAX_PIPS. */
+  pips: number;
   morePips: number;
   /** End-of-day stock along the product's meter scale, 0-100; null in the all view. */
   stockPct: number | null;
-  /** End-of-day stock is over the warehouse limit (any product, in the all view). */
-  overCapacity: boolean;
 }
 
 /** One product's line in the day panel. */
@@ -190,29 +193,22 @@ export class LoadsPageComponent {
         .map((p) => ({ name: p.product.name, loads: p.days[i].loads }))
         .filter((b) => b.loads > 0);
       const loads = d ? d.loads : breakdown.reduce((sum, b) => sum + b.loads, 0);
-      const held = d ? d.heldLoads : all.reduce((sum, p) => sum + p.days[i].heldLoads, 0);
-      const missed = d ? d.missedLoads : all.reduce((sum, p) => sum + p.days[i].missedLoads, 0);
-      const pips: Array<'out' | 'held' | 'missed'> = [
-        ...Array<'out'>(Math.min(loads, MAX_PIPS)).fill('out'),
-        ...Array<'missed'>(Math.max(0, Math.min(missed, MAX_PIPS - loads))).fill('missed'),
-      ];
-      pips.push(...Array<'held'>(Math.max(0, Math.min(held, MAX_PIPS - pips.length))).fill('held'));
+      const pips = Math.min(loads, MAX_PIPS);
       cells.push({
         day,
         isToday: day.date === this.todayIso,
         loads,
         stock: d?.planned ? this.formatStock(d.closingLoads, plan!.product) : null,
+        remaining: d ? (d.planned ? this.loadsLeft(d.closingLoads) : null) : this.totalLoadsLeft(all, i),
         counted: d ? d.counted : all.some((p) => p.days[i].counted),
-        capped: held > 0,
+        edited: d ? d.actualLoads !== null : all.some((p) => p.days[i].actualLoads !== null),
         unplanned: d ? !d.planned : false,
         makeUp: day.working && !day.hauling,
         comment: comments[day.date] ?? '',
         breakdown,
         pips,
-        missed,
-        morePips: loads + missed + held - pips.length,
+        morePips: loads - pips,
         stockPct: d?.planned ? pct(d.closingLoads, scaleMax) : null,
-        overCapacity: d ? d.overCapacity : all.some((p) => p.days[i].overCapacity),
       });
     });
     while (cells.length % 7) cells.push(null);
@@ -258,8 +254,11 @@ export class LoadsPageComponent {
         continue;
       }
       lockedProducts++;
-      const kept = Object.fromEntries(Object.entries(locked).filter(([d]) => d < from || d > to));
-      const fresh = recalculateMonth(plan.product, counts[id], overrides, hauled[id], kept, from) ?? {};
+      // Compare from the first locked day: editing a day locks only the days
+      // after it, and the live days before that are not part of the lock.
+      const lockFrom = inRange.sort()[0];
+      const kept = Object.fromEntries(Object.entries(locked).filter(([d]) => d < lockFrom || d > to));
+      const fresh = recalculateMonth(plan.product, counts[id], overrides, hauled[id], kept, lockFrom) ?? {};
       for (const [date, loads] of Object.entries(fresh)) {
         if ((locked[date] ?? 0) !== loads) changedDays++;
       }
@@ -293,13 +292,10 @@ export class LoadsPageComponent {
       const scaleMax = meterScale(plan);
       const hauled = plan.haulingDays ? plan.loads / plan.haulingDays : 0;
       const flowMax = Math.max(plan.perDayLoads, hauled) * 1.1 || 1;
-      const capacity = plan.capacityLoads;
-      // The first day from here on that ends over the limit, this month.
-      const overFrom = plan.days.slice(i).find((x) => x.overCapacity)?.date ?? null;
       return {
         id: plan.product.id,
         name: plan.product.name || 'Untitled',
-        status: stockStatus(stock, plan.targetLoads, d.planned && d.overCapacity),
+        status: stockStatus(stock, plan.targetLoads),
         asOf,
         stock: d.planned ? this.formatStock(stock, plan.product) : '—',
         stockPct: pct(stock, scaleMax),
@@ -312,11 +308,6 @@ export class LoadsPageComponent {
         loadsToday: d.planned ? d.loads : null,
         dayOff: d.planned && !d.working,
         productionOnly: d.planned && d.working && !d.hauling,
-        heldLoads: d.planned ? d.heldLoads : 0,
-        missedLoads: plan.missedLoads,
-        capacity: capacity !== null ? this.formatStock(capacity, plan.product) : null,
-        capacityPct: capacity !== null ? pct(capacity, scaleMax) : null,
-        overFrom: overFrom && !(d.planned && d.overCapacity) ? shortDate(overFrom) : null,
         route: [plan.product.customer, plan.product.hauler].filter(Boolean).join(' via '),
         perLoad: this.perLoad(plan.product),
         daysToLoad: this.formatDays(1 / plan.perDayLoads),
@@ -343,8 +334,7 @@ export class LoadsPageComponent {
       };
     });
     const target = plan.targetLoads > 0 ? fromLoads(plan.targetLoads, plan.product, this.unit())?.value ?? null : null;
-    const capacity = plan.capacityLoads !== null ? fromLoads(plan.capacityLoads, plan.product, this.unit())?.value ?? null : null;
-    return { points, target, capacity, unit };
+    return { points, target, unit };
   });
 
   /** Product settings start folded once every product is complete. */
@@ -368,7 +358,7 @@ export class LoadsPageComponent {
         plannedLoads: d?.plannedLoads ?? 0,
         locked: !!d?.locked,
         actualLoads: d?.actualLoads ?? null,
-        stock: d?.planned ? this.formatStock(d.closingLoads, product) : null,
+        stock: d?.planned ? `${this.formatStock(d.closingLoads, product)} (${this.loadsLeft(d.closingLoads)})` : null,
         count,
         countEquivalent: count ? this.equivalent(count, product) : null,
       };
@@ -468,17 +458,23 @@ export class LoadsPageComponent {
     this.store.setCount(entry.product.id, date, null);
   }
 
-  /** Blank goes back to the plan. Whole trucks only. */
-  setHauled(entry: DayEntry, date: string, event: Event): void {
+  /**
+   * Sets a day's loads by hand; the rest of the month re-plans around it.
+   * Blank hands the day back to the plan. Whole trucks only.
+   */
+  setDayLoads(entry: DayEntry, date: string, event: Event): void {
     const value = parseNumber((event.target as HTMLInputElement).value);
-    this.store.setHauled(entry.product.id, date, value === null ? null : Math.round(value));
+    this.store.setDayLoads(entry.product.id, date, value === null ? null : Math.round(value));
   }
 
-  /** Records that the day went exactly as planned, for every product shown that has no record yet. */
-  markAsPlanned(entries: DayEntry[], date: string): void {
-    for (const e of entries) {
-      if (e.planned && e.actualLoads === null) this.store.setHauled(e.product.id, date, e.plannedLoads);
-    }
+  /** Hands a day back to the plan; the rest of the month re-plans. */
+  resetDayLoads(entry: DayEntry, date: string): void {
+    this.store.setDayLoads(entry.product.id, date, null);
+  }
+
+  /** An array of `n` slots, for drawing one pip per truck. */
+  pipSlots(n: number): null[] {
+    return Array<null>(n).fill(null);
   }
 
   /** Opens today in the day panel with every product, ready for the daily count. */
@@ -624,6 +620,17 @@ export class LoadsPageComponent {
     return q ? `${wholeNumber.format(q.value)} ${q.unit}` : '';
   }
 
+  /** Stock in loads, e.g. "2.8 loads left". */
+  loadsLeft(loads: number): string {
+    return `${oneDecimal.format(loads)} ${loads === 1 ? 'load' : 'loads'} left`;
+  }
+
+  /** Loads left across every product planned on day `i`, or null if none is. */
+  private totalLoadsLeft(plans: ProductPlan[], i: number): string | null {
+    const planned = plans.filter((p) => p.days[i].planned);
+    return planned.length ? this.loadsLeft(planned.reduce((sum, p) => sum + p.days[i].closingLoads, 0)) : null;
+  }
+
   formatRate(loads: number, product: Product): string {
     const q = fromLoads(loads, product, this.unit());
     return q ? `${oneDecimal.format(q.value)} ${q.unit}/day` : '';
@@ -720,22 +727,14 @@ export class LoadsPageComponent {
  * loads, stretched to fit the month's highest stock so a backlog never overflows.
  */
 function meterScale(plan: ProductPlan): number {
-  return Math.max(plan.targetLoads + 2, plan.maxLoads, plan.capacityLoads ?? 0, 1);
+  return Math.max(plan.targetLoads + 2, plan.maxLoads, 1);
 }
 
-/**
- * Over the warehouse limit trumps everything; below target is short; a full
- * load or more waiting above target is a backlog.
- */
-function stockStatus(stock: number, target: number, overCapacity: boolean): StockStatus {
-  if (overCapacity) return 'full';
+/** Below target is short; a full load or more waiting above target is a backlog. */
+function stockStatus(stock: number, target: number): StockStatus {
   if (stock < target - 1e-6) return 'short';
   if (stock >= target + 1 - 1e-6) return 'backlog';
   return 'balanced';
-}
-
-function shortDate(iso: string): string {
-  return new Date(`${iso}T12:00:00`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
 function pct(value: number, max: number): number {

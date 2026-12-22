@@ -18,17 +18,11 @@
         @if (targetY() !== null) {
           <line class="target" x1="0" [attr.x2]="n()" [attr.y1]="targetY()" [attr.y2]="targetY()" />
         }
-        @if (capacityY() !== null) {
-          <line class="capacity" x1="0" [attr.x2]="n()" [attr.y1]="capacityY()" [attr.y2]="capacityY()" />
-        }
         <path class="line" [attr.d]="linePath()" />
       </svg>
 
       @if (targetY() !== null) {
         <span class="chart__target-label" [style.top.%]="targetY()">Target</span>
-      }
-      @if (capacityY() !== null) {
-        <span class="chart__target-label" [style.top.%]="capacityY()">Warehouse space</span>
       }
 
       @for (d of dots(); track d.date) {

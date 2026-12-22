@@ -6,6 +6,7 @@ import {
   emptyPlannerData,
   isDefaultWorkingDay,
   isoDate,
+  recalculateMonth,
   type PlannerData,
   type Product,
   type Quantity,
@@ -267,8 +268,6 @@ export class LoadPlanStore {
       tonsPerLoad: null,
       balesPerLoad: null,
       targetStock: null,
-      maxLoadsPerDay: null,
-      maxStock: null,
       lbsPerBale: null,
       customer: '',
       hauler: '',
@@ -326,8 +325,6 @@ export class LoadPlanStore {
       balesPerLoad: null,
       lbsPerBale: c.lbsPerBale,
       targetStock: null,
-      maxLoadsPerDay: null,
-      maxStock: null,
       customer: '',
       hauler: '',
     }));
@@ -353,8 +350,35 @@ export class LoadPlanStore {
     });
   }
 
-  /** Records (or, with null, clears) the loads a product actually hauled on a day. */
-  setHauled(productId: string, date: string, loads: number | null): void {
+  /**
+   * Sets a day's loads by hand (or, with null, hands the day back to the plan),
+   * then re-plans the rest of that month for the product - locked, like a
+   * recalculation - so later days absorb the change and stock still lands as
+   * near target at month end as whole loads allow.
+   */
+  setDayLoads(productId: string, date: string, loads: number | null): void {
+    this.setHauled(productId, date, loads);
+    const product = this.products().find((p) => p.id === productId);
+    if (!product) return;
+    const from = nextDay(date);
+    const monthEnd = isoDate(Number(date.slice(0, 4)), Number(date.slice(5, 7)), 0);
+    if (from > monthEnd) return;
+    const kept = Object.fromEntries(
+      Object.entries(this.schedule()[productId] ?? {}).filter(([d]) => d < from || d > monthEnd)
+    );
+    const next = recalculateMonth(
+      product,
+      this.counts()[productId],
+      this.workingDays(),
+      this.hauled()[productId],
+      kept,
+      from
+    );
+    if (next) this.applySchedule({ [productId]: next }, from, monthEnd);
+  }
+
+  /** Records (or, with null, clears) a product's loads set by hand on a day. */
+  private setHauled(productId: string, date: string, loads: number | null): void {
     this.update((d) => {
       const forProduct = { ...(d.hauled[productId] ?? {}) };
       if (loads === null) delete forProduct[date];
@@ -389,7 +413,14 @@ function normalise(raw: unknown): PlannerData | null {
     version: 2,
     // Products saved before a field existed get its blank value.
     products: Array.isArray(plan.products)
-      ? plan.products.map((p): Product => ({ lbsPerBale: null, maxStock: null, customer: '', hauler: '', ...(p as Partial<Product>) }) as Product)
+      ? plan.products.map((saved): Product => {
+          // Daily limits and warehouse space were removed; drop them from older plans.
+          const { maxLoadsPerDay: _limit, maxStock: _space, ...p } = saved as Partial<Product> & {
+            maxLoadsPerDay?: unknown;
+            maxStock?: unknown;
+          };
+          return { lbsPerBale: null, customer: '', hauler: '', ...p } as Product;
+        })
       : [],
     workingDays: plan.workingDays && typeof plan.workingDays === 'object' ? plan.workingDays : {},
     counts: plan.counts && typeof plan.counts === 'object' ? plan.counts : {},
@@ -434,8 +465,6 @@ function readLegacy(): PlannerData | null {
         tonsPerLoad: p.tonsPerLoad,
         balesPerLoad: null,
         targetStock: target ? { value: target, unit: 't' } : null,
-        maxLoadsPerDay: null,
-        maxStock: null,
         lbsPerBale: null,
         customer: '',
         hauler: '',
@@ -454,6 +483,11 @@ function forgetLegacy(): void {
   } catch {
     /* nothing stored */
   }
+}
+
+function nextDay(iso: string): string {
+  const [y, m, d] = iso.split('-').map(Number);
+  return isoDate(y, m - 1, d + 1);
 }
 
 /** Today in the browser's time zone, as YYYY-MM-DD. */

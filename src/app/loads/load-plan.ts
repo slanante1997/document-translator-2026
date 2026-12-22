@@ -7,18 +7,20 @@
  * both two loads. So a product with only tonnage figures, only bale counts, or
  * both, plans the same way, and the two units can be mixed freely.
  *
- * The rule: on every working day the plant produces its daily average. On
+ * The live rule: on every working day the plant produces its daily average. On
  * weekday working days (Mon-Fri), every full truckload above the target stock
- * ships, up to the optional daily limit. Weekend make-up days (Sat-Sun marked
- * working) run production only — no haulers are scheduled, so the stock
- * produced waits for the next weekday shipping day. Stock therefore never falls
- * below target and, unless the limit or a weekend make-up day holds stock,
- * never sits more than one load above it. Loads come out as evenly as whole
- * trucks allow: 60 t/day in 25 t loads ships 2, 2, 3, 2, 3, ...
+ * ships. Weekend make-up days (Sat-Sun marked working) run production only - no
+ * haulers are scheduled, so the stock produced waits for the next weekday
+ * shipping day. Loads come out as evenly as whole trucks allow: 60 t/day in
+ * 25 t loads ships 2, 2, 3, 2, 3, ...
+ *
+ * A recalculation (recalculateMonth) replaces the live rule with locked loads
+ * for the rest of a month, spread to land on target at month end. Loads set by
+ * hand on a day override both.
  *
  * The plan runs continuously from the product's start date, across months.
  * A stock count replaces the projected stock at the end of its day, and every
- * later day is worked out from it - which is how missed loads get caught up.
+ * later day is worked out from it.
  */
 
 /** Tons, bales, or whole truckloads (one load is always one load). */
@@ -45,14 +47,6 @@ export interface Product {
   lbsPerBale: number | null;
   /** Stock to keep on hand; blank means none. */
   targetStock: Quantity | null;
-  /** Most loads hauled in one day; blank means no limit. */
-  maxLoadsPerDay: number | null;
-  /**
-   * Most stock the warehouse has room for; blank means no limit. The plan
-   * cannot ship more than haulers take, so this only warns - it marks the days
-   * stock goes over so they can be dealt with before they happen.
-   */
-  maxStock: Quantity | null;
   /** Who usually buys it, for the load list. */
   customer: string;
   /** Who usually hauls it, for the load list. */
@@ -69,9 +63,10 @@ export type StockCounts = Record<string, Record<string, Quantity>>;
 export type DayComments = Record<string, string>;
 
 /**
- * Loads that actually left on a day, by product id, then ISO date. A recorded
- * day uses this instead of the plan, so a missed truck carries its stock
- * forward and the following days catch up.
+ * Loads set by hand on a day, by product id, then ISO date - clicked into a
+ * calendar day. A set day uses this number instead of the plan, and a
+ * recalculation treats it as fixed and plans the other days around it.
+ * (Saved under the name "hauled", from when it recorded hauls that left.)
  */
 export type HauledLoads = Record<string, Record<string, number>>;
 
@@ -118,24 +113,16 @@ export interface DayPlan {
   working: boolean;
   /** True when haulers run on this day (false on days off and weekend make-up days). */
   hauling: boolean;
-  /** Loads leaving: the recorded number if there is one, otherwise the plan's. */
+  /** Loads leaving: the number set by hand if there is one, otherwise the plan's. */
   loads: number;
-  /** What the rule would ship today, whether or not it happened. */
+  /** What the plan (locked or live) would ship, ignoring a number set by hand. */
   plannedLoads: number;
-  /** Loads recorded as actually hauled, or null if nobody has said. */
+  /** Loads set by hand for this day, or null to follow the plan. */
   actualLoads: number | null;
-  /** Planned loads that did not leave (0 unless a smaller actual was recorded). */
-  missedLoads: number;
   /** Stock at the end of the day, in loads: the count if there is one. */
   closingLoads: number;
   /** The end-of-day stock is a count, not a projection. */
   counted: boolean;
-  /** The daily limit kept some full loads back today. */
-  capped: boolean;
-  /** How many full loads the daily limit kept back. */
-  heldLoads: number;
-  /** End-of-day stock is above the warehouse limit. */
-  overCapacity: boolean;
   /** The planned loads come from a recalculation, not the live rule. */
   locked: boolean;
 }
@@ -153,16 +140,10 @@ export interface ProductPlan {
   haulingDays: number;
   producedLoads: number;
   loads: number;
-  /** Planned loads that were recorded as not leaving, this month. */
-  missedLoads: number;
   openingLoads: number;
   closingLoads: number;
   minLoads: number;
   maxLoads: number;
-  /** Warehouse limit in loads, or null for none. */
-  capacityLoads: number | null;
-  /** Days this month that end over the warehouse limit. */
-  overCapacityDays: number;
   /** Things the user should fix, e.g. a count in bales with no bales per load. */
   issues: string[];
 }
@@ -290,7 +271,7 @@ export function planProduct(
   overrides: DayOverrides,
   year: number,
   month: number,
-  /** Loads recorded as actually hauled, by ISO date. */
+  /** Loads set by hand, by ISO date. */
   hauled: Record<string, number> = {},
   /** Planned loads locked by a recalculation, by ISO date. */
   locked: Record<string, number> = {}
@@ -304,13 +285,6 @@ export function planProduct(
     const t = toLoads(product.targetStock, product);
     if (t === null) issues.push(`Target stock is in ${product.targetStock.unit}, but there is no ${product.targetStock.unit} per load.`);
     else target = Math.max(0, t);
-  }
-  const cap = positive(product.maxLoadsPerDay) ? Math.floor(product.maxLoadsPerDay!) : Infinity;
-  let capacity: number | null = null;
-  if (product.maxStock) {
-    const c = toLoads(product.maxStock, product);
-    if (c === null) issues.push(`Warehouse space is in ${product.maxStock.unit}, but there is no ${product.maxStock.unit} per load.`);
-    else if (c > 0) capacity = c;
   }
 
   // Counts converted to loads, dropping any that cannot be.
@@ -346,12 +320,8 @@ export function planProduct(
           loads: 0,
           plannedLoads: 0,
           actualLoads: null,
-          missedLoads: 0,
           closingLoads: 0,
           counted: false,
-          capped: false,
-          heldLoads: 0,
-          overCapacity: false,
           locked: false,
         });
       }
@@ -364,23 +334,19 @@ export function planProduct(
     const hauling = working && standard;
     const available = stock + (working ? perDay : 0);
     let planned = 0;
-    let held = 0;
     const lockedLoads = hauling ? locked[date] : undefined;
     const isLocked = typeof lockedLoads === 'number' && lockedLoads >= 0;
     if (isLocked) {
       planned = lockedLoads;
     } else if (hauling) {
-      const full = Math.max(0, Math.floor(available - target + EPSILON));
-      planned = Math.min(full, cap);
-      held = full - planned;
+      planned = Math.max(0, Math.floor(available - target + EPSILON));
     }
 
-    // A recorded haul replaces the plan, on any day: a truck can still come on
-    // a weekend or a day off, and a missed one leaves its stock for tomorrow.
+    // A number set by hand replaces the plan on any day - a truck can still be
+    // put on a weekend or a day off.
     const recorded = hauled[date];
     const actual = typeof recorded === 'number' && recorded >= 0 ? recorded : null;
     const loads = actual ?? planned;
-    if (actual !== null) held = 0;
     // Snap rounding dust (60/25 - 2.4 is not exactly 0) so it never shows as "-0".
     stock = Math.max(0, available - loads);
     if (stock < EPSILON) stock = 0;
@@ -397,13 +363,8 @@ export function planProduct(
         loads,
         plannedLoads: planned,
         actualLoads: actual,
-        missedLoads: actual === null ? 0 : Math.max(0, planned - actual),
         closingLoads: stock,
         counted: count !== undefined,
-        capped: held > 0,
-        heldLoads: held,
-        // A hair of tolerance so stock sitting exactly at the limit is not "over".
-        overCapacity: capacity !== null && stock > capacity + EPSILON,
         locked: isLocked,
       });
     }
@@ -420,9 +381,6 @@ export function planProduct(
     haulingDays: live.filter((d) => d.hauling).length,
     producedLoads: live.filter((d) => d.working).length * perDay,
     loads: live.reduce((sum, d) => sum + d.loads, 0),
-    missedLoads: live.reduce((sum, d) => sum + d.missedLoads, 0),
-    capacityLoads: capacity,
-    overCapacityDays: live.filter((d) => d.overCapacity).length,
     openingLoads,
     closingLoads: closing.length ? closing[closing.length - 1] : 0,
     minLoads: closing.length ? Math.min(openingLoads, ...closing) : 0,
@@ -436,18 +394,18 @@ export function planProduct(
  *
  * Starting from the stock on hand at the start of `from` (the plan's end of
  * the day before, which is a count if one was entered), it adds the month's
- * remaining production, takes off any loads already recorded as hauled, and
- * ships the whole loads above the target stock - spread evenly over the
- * hauling days left, so stock ends the month as close to target as the trucks
- * allow. A day never ships more full loads than are on the floor or more than
- * the daily limit; whatever that holds back is made up on later days.
+ * remaining production, takes off any loads set by hand, and ships the whole
+ * loads above the target stock - spread evenly over the other hauling days
+ * left, so stock ends the month as close to target as whole loads allow. A day
+ * never ships more full loads than are on the floor; anything that holds back
+ * is made up on later days.
  *
  * A count dated inside the range is the newest thing known about the floor,
  * so the re-plan starts the day after it; the days up to and including the
  * count are left out of the result.
  *
- * Returns loads by ISO date for every hauling day re-planned, without a
- * recorded haul, or null if the product cannot be planned.
+ * Returns loads by ISO date for every hauling day re-planned that has no
+ * number set by hand, or null if the product cannot be planned.
  */
 export function recalculateMonth(
   product: Product,
@@ -460,7 +418,6 @@ export function recalculateMonth(
   if (missingInput(product)) return null;
   const perDay = toLoads(product.production!, product)!;
   const target = product.targetStock ? Math.max(0, toLoads(product.targetStock, product) ?? 0) : 0;
-  const cap = positive(product.maxLoadsPerDay) ? Math.floor(product.maxLoadsPerDay!) : Infinity;
 
   const counted = new Map<string, number>();
   for (const [date, q] of Object.entries(counts ?? {})) {
@@ -516,7 +473,7 @@ export function recalculateMonth(
       slot++;
       // Even spread: by the k-th hauling day, k/N of the loads should be gone.
       const due = Math.floor((toShip * slot) / slots + EPSILON) - shipped;
-      const loads = Math.max(0, Math.min(due, cap, Math.floor(stock + EPSILON)));
+      const loads = Math.max(0, Math.min(due, Math.floor(stock + EPSILON)));
       schedule[d.date] = loads;
       shipped += loads;
       stock -= loads;

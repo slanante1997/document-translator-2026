@@ -167,23 +167,6 @@
   color: var(--text-muted);
 }
 
-/* Missed loads: a grey truck pip as the mark, text stays in text colours. */
-.tile__missed {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.8125rem;
-  color: var(--text-muted);
-}
-
-.tile__missed-mark {
-  width: 9px;
-  height: 9px;
-  flex-shrink: 0;
-  background: var(--text-muted);
-  border-radius: 2px;
-  opacity: 0.55;
-}
 
 @media (prefers-reduced-motion: reduce) {
   .meter__fill {
@@ -191,28 +174,6 @@
   }
 }
 
-.status[data-status='full'] svg { background: var(--status-critical); }
-
-/* Warehouse limit: the same tick as the target, set off by a gap in the middle. */
-.meter__target--cap {
-  background: linear-gradient(var(--text) 35%, transparent 35% 65%, var(--text) 65%);
-}
-
-.meter__warn {
-  display: flex;
-  align-items: center;
-  gap: 0.4rem;
-  font-size: 0.8125rem;
-  color: var(--text);
-}
-
-.meter__warn-mark {
-  width: 8px;
-  height: 8px;
-  flex-shrink: 0;
-  background: var(--status-critical);
-  border-radius: 50%;
-}
 
 /* Load size and pace: two small facts under the meters. */
 .tile__facts {

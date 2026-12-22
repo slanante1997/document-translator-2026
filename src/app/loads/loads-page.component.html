@@ -145,12 +145,6 @@
           <div><dt>Avg loads / haul day</dt><dd>{{ formatAverage(pl.loads, pl.haulingDays) }}</dd></div>
           <div><dt>Opening stock</dt><dd>{{ formatStock(pl.openingLoads, pl.product) }}</dd></div>
           <div><dt>Month-end stock</dt><dd>{{ formatStock(pl.closingLoads, pl.product) }}</dd></div>
-          @if (pl.missedLoads) {
-            <div><dt>Missed loads</dt><dd>{{ pl.missedLoads }}</dd></div>
-          }
-          @if (pl.overCapacityDays) {
-            <div><dt>Days over capacity</dt><dd>{{ pl.overCapacityDays }}</dd></div>
-          }
         </dl>
       } @else if (isAll() && readyPlans().length) {
         <dl class="stats">
@@ -176,7 +170,7 @@
       }
 
       @if (chart(); as c) {
-        <app-stock-chart [points]="c.points" [target]="c.target" [capacity]="c.capacity" [unit]="c.unit" />
+        <app-stock-chart [points]="c.points" [target]="c.target" [unit]="c.unit" />
       }
 
       <div class="calendar">
@@ -213,8 +207,8 @@
                       @if (cell.counted) {
                         <span class="day__tag day__tag--count" title="Stock counted">Count</span>
                       }
-                      @if (cell.overCapacity) {
-                        <span class="day__tag day__tag--full" title="Stock ends the day over the warehouse limit">Full</span>
+                      @if (cell.edited) {
+                        <span class="day__tag day__tag--edited" title="Loads set by hand">Set</span>
                       }
                     </span>
                   </span>
@@ -225,20 +219,20 @@
                       <span class="day__meta day__meta--makeup">Production only</span>
                     } @else if (cell.day.working) {
                       <span class="day__loads">{{ cell.loads }}<span class="day__unit"> {{ cell.loads === 1 ? 'load' : 'loads' }}</span></span>
-                      @if (cell.pips.length) {
-                        <span class="pips" aria-hidden="true">@for (pip of cell.pips; track $index) {<i class="pip" [class.pip--held]="pip === 'held'" [class.pip--missed]="pip === 'missed'"></i>}@if (cell.morePips > 0) {<span class="pips__more">+{{ cell.morePips }}</span>}</span>
+                      @if (cell.pips) {
+                        <span class="pips" aria-hidden="true">@for (pip of pipSlots(cell.pips); track $index) {<i class="pip"></i>}@if (cell.morePips > 0) {<span class="pips__more">+{{ cell.morePips }}</span>}</span>
                       }
                     } @else if (!cell.day.overridden) {
                       <span class="day__meta">Off</span>
                     }
-                    @if (cell.missed) {
-                      <span class="day__meta">{{ cell.missed }} missed</span>
-                    }
                     @if (cell.stock !== null) {
                       <span class="day__meta">{{ cell.counted ? 'Counted' : 'Stock' }} {{ cell.stock }}</span>
                     }
+                    @if (cell.remaining) {
+                      <span class="day__meta day__left">{{ cell.remaining }}</span>
+                    }
                     @if (cell.stockPct !== null) {
-                      <span class="day__bar" [class.day__bar--full]="cell.overCapacity" aria-hidden="true"><span [style.width.%]="cell.stockPct"></span></span>
+                      <span class="day__bar" aria-hidden="true"><span [style.width.%]="cell.stockPct"></span></span>
                     }
                     @for (b of cell.breakdown; track b.name) {
                       <span class="day__meta day__breakdown">{{ b.name }}: {{ b.loads }}</span>
@@ -269,9 +263,9 @@
 
       <div class="calendar-foot">
         <p class="hint">
-          Click a day to mark it working or off, or to record the stock counted at the end of that day.
+          Click a day to change its loads (the rest of the month re-plans around it), mark it working or off, or record the stock counted at the end of that day.
           Weekend make-up days run production only (no haulers scheduled). Type directly in any date to add comments.
-          @if (hasPlan()) { <span class="legend"><i class="pip"></i> truck leaving &nbsp;<i class="pip pip--held"></i> held back by the daily limit &nbsp;<i class="pip pip--missed"></i> missed</span> }
+          @if (hasPlan()) { <span class="legend"><i class="pip"></i> one truck leaving</span> }
         </p>
         @if (hasOverrides()) {
           <button type="button" class="link-button" (click)="resetMonth()">Reset days to Mon&ndash;Fri</button>
@@ -341,24 +335,6 @@
               </span>
             </label>
             <label class="field">
-              <span class="field__label">Max loads per day</span>
-              <input type="text" inputmode="numeric" placeholder="No limit" [value]="p.maxLoadsPerDay ?? ''"
-                (input)="setNumber(p, 'maxLoadsPerDay', $event)" />
-            </label>
-            <label class="field">
-              <span class="field__label">Warehouse space</span>
-              <span class="combo">
-                <input type="text" inputmode="decimal" placeholder="No limit" [value]="p.maxStock?.value ?? ''"
-                  (input)="setQuantity(p, 'maxStock', $event)" />
-                <select [value]="p.maxStock?.unit ?? pendingQuantityUnit(p, 'maxStock')"
-                  (change)="setQuantityUnit(p, 'maxStock', $event)" aria-label="Warehouse space unit">
-                  <option value="t">t</option>
-                  <option value="bales">bales</option>
-                  <option value="loads">loads</option>
-                </select>
-              </span>
-            </label>
-            <label class="field">
               <span class="field__label">Customer</span>
               <input type="text" placeholder="Who buys it" [value]="p.customer" (input)="setText(p, 'customer', $event)" />
             </label>
@@ -394,7 +370,7 @@
 
       @if (products().length) {
         <p class="hint">
-          Each working day ships every full truckload above the target stock, up to the daily limit.
+          Until a month is recalculated, each working day ships every full truckload above the target stock.
           Give production, target and counts in tons or bales &mdash; anything with a load size works.
           The plan starts with an empty warehouse unless you record a stock count. With lbs per bale,
           a blank tons or bales per load is worked out from the other, as the daily inventory sheet does.
@@ -464,11 +440,7 @@
         @if (od.entries.length) {
           <div class="counts">
             <div class="counts__head">
-              <h3>Hauled and counted</h3>
-              @if (od.day.hauling) {
-                <button type="button" class="link-button" (click)="markAsPlanned(od.entries, od.day.date)"
-                  title="Record every product's planned loads as hauled">All went as planned</button>
-              }
+              <h3>Loads and counts</h3>
             </div>
             @for (e of od.entries; track e.product.id) {
               <div class="count">
@@ -478,8 +450,10 @@
                     @if (!e.planned) {
                       Plan not started
                     } @else {
-                      @if (od.day.hauling) {
-                        {{ e.plannedLoads }} planned@if (e.locked) { (locked) }
+                      @if (e.actualLoads !== null) {
+                        Set by hand &middot; plan had {{ e.plannedLoads }}
+                      } @else if (od.day.hauling) {
+                        {{ e.plannedLoads }} planned
                       } @else if (od.day.working) {
                         Production only
                       } @else {
@@ -489,12 +463,15 @@
                     }
                   </span>
                 </div>
-                <label class="count__field">
-                  <span class="field__label">Loads hauled</span>
-                  <input type="text" inputmode="numeric" [placeholder]="e.planned ? e.plannedLoads : ''"
-                    [value]="e.actualLoads ?? ''" (input)="setHauled(e, od.day.date, $event)"
-                    [attr.aria-label]="e.product.name + ' loads hauled'" />
-                </label>
+                <div class="count__field">
+                  <label class="field__label" [for]="'loads-' + e.product.id">Loads</label>
+                  <input [id]="'loads-' + e.product.id" type="text" inputmode="numeric"
+                    [placeholder]="e.planned ? e.plannedLoads : '0'" [value]="e.actualLoads ?? ''"
+                    (input)="setDayLoads(e, od.day.date, $event)" />
+                  @if (e.actualLoads !== null) {
+                    <button type="button" class="link-button count__reset" (click)="resetDayLoads(e, od.day.date)">Back to plan</button>
+                  }
+                </div>
                 <div class="count__field">
                   <span class="field__label">End-of-day count</span>
                   @if (e.units.length) {
@@ -516,8 +493,8 @@
               </div>
             }
             <p class="count__meta">
-              Leave "Loads hauled" blank to keep the plan. A number replaces it for that day, and any shortfall
-              is carried into the next hauling day. Clearing a box removes that entry.
+              Type a number in Loads to change this day; the rest of the month re-plans around it so stock
+              still ends near target. The grey number is the plan. Clear the box or use "Back to plan" to undo.
             </p>
           </div>
         } @else {
