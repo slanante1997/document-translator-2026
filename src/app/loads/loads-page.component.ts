@@ -10,6 +10,7 @@ import {
 } from '@angular/core';
 import {
   WEEKDAY_NAMES,
+  daysToMakeLoad,
   derivedLoadSize,
   fromLoads,
   isoDate,
@@ -18,6 +19,8 @@ import {
   monthDays,
   planCsv,
   planProduct,
+  recalculateMonth,
+  loadSize,
   toLoads,
   unitsFor,
   type CalendarDay,
@@ -30,6 +33,7 @@ import { FilesComponent } from '../files.component';
 import { ExcelExtractorComponent } from './excel-extractor.component';
 import { LoadPlanStore, type SaveState } from './load-plan.store';
 import { StockChartComponent, type ChartPoint } from './stock-chart.component';
+import { RecalcPanelComponent } from './recalc-panel.component';
 import { StockpilePanelComponent, type StockStatus, type StockTile } from './stockpile-panel.component';
 
 /** Truck pips drawn in a calendar day before switching to "+n". */
@@ -86,6 +90,8 @@ interface DayEntry {
   product: Product;
   units: Unit[];
   planned: boolean;
+  /** The planned loads come from a recalculation. */
+  locked: boolean;
   /** What the plan would ship today, before any recorded haul. */
   plannedLoads: number;
   /** Loads recorded as hauled, or null. */
@@ -110,7 +116,7 @@ const oneDecimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 }
  */
 @Component({
   selector: 'app-loads-page',
-  imports: [StockpilePanelComponent, StockChartComponent, ExcelExtractorComponent, FilesComponent],
+  imports: [StockpilePanelComponent, StockChartComponent, ExcelExtractorComponent, FilesComponent, RecalcPanelComponent],
   templateUrl: './loads-page.component.html',
   styleUrl: './loads-page.component.css',
 })
@@ -145,12 +151,13 @@ export class LoadsPageComponent {
   readonly plans = computed(() => {
     const counts = this.store.counts();
     const hauled = this.store.hauled();
+    const schedule = this.store.schedule();
     const overrides = this.store.workingDays();
     const year = this.year();
     const month = this.month();
     return new Map(
       this.products().map(
-        (p) => [p.id, planProduct(p, counts[p.id], overrides, year, month, hauled[p.id])] as const
+        (p) => [p.id, planProduct(p, counts[p.id], overrides, year, month, hauled[p.id], schedule[p.id])] as const
       )
     );
   });
@@ -224,6 +231,48 @@ export class LoadsPageComponent {
 
   readonly hasOverrides = computed(() => this.days().some((d) => d.overridden));
 
+  /** Months that have ended cannot be re-planned. */
+  readonly canRecalculate = computed(() => this.days()[this.days().length - 1].date >= this.todayIso);
+
+  /**
+   * Whether this month's loads are locked, and how far the locked schedule has
+   * drifted from what a recalculation would give now (null for past months).
+   */
+  readonly lockState = computed(() => {
+    if (!this.canRecalculate()) return null;
+    const from = this.isThisMonth() ? this.todayIso : this.days()[0].date;
+    const to = this.days()[this.days().length - 1].date;
+    const schedule = this.store.schedule();
+    const counts = this.store.counts();
+    const hauled = this.store.hauled();
+    const overrides = this.store.workingDays();
+    let lockedProducts = 0;
+    let unlockedProducts = 0;
+    let changedDays = 0;
+    for (const plan of this.readyPlans()) {
+      const id = plan.product.id;
+      const locked = schedule[id] ?? {};
+      const inRange = Object.keys(locked).filter((d) => d >= from && d <= to);
+      if (!inRange.length) {
+        unlockedProducts++;
+        continue;
+      }
+      lockedProducts++;
+      const kept = Object.fromEntries(Object.entries(locked).filter(([d]) => d < from || d > to));
+      const fresh = recalculateMonth(plan.product, counts[id], overrides, hauled[id], kept, from) ?? {};
+      for (const [date, loads] of Object.entries(fresh)) {
+        if ((locked[date] ?? 0) !== loads) changedDays++;
+      }
+    }
+    const at = this.store.recalculatedAt();
+    return {
+      locked: lockedProducts > 0,
+      unlockedProducts,
+      changedDays,
+      at: at ? new Date(at).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : '',
+    };
+  });
+
   /**
    * The day the warehouse cards read stock for: today while viewing this
    * month, otherwise the month's last day.
@@ -269,6 +318,8 @@ export class LoadsPageComponent {
         capacityPct: capacity !== null ? pct(capacity, scaleMax) : null,
         overFrom: overFrom && !(d.planned && d.overCapacity) ? shortDate(overFrom) : null,
         route: [plan.product.customer, plan.product.hauler].filter(Boolean).join(' via '),
+        perLoad: this.perLoad(plan.product),
+        daysToLoad: this.formatDays(1 / plan.perDayLoads),
       };
     });
   });
@@ -315,6 +366,7 @@ export class LoadsPageComponent {
         units: unitsFor(product),
         planned: !!d?.planned,
         plannedLoads: d?.plannedLoads ?? 0,
+        locked: !!d?.locked,
         actualLoads: d?.actualLoads ?? null,
         stock: d?.planned ? this.formatStock(d.closingLoads, product) : null,
         count,
@@ -616,10 +668,34 @@ export class LoadsPageComponent {
   private equivalent(q: Quantity, product: Product): string | null {
     const loads = toLoads(q, product);
     if (loads === null) return null;
-    const other = fromLoads(loads, product, q.unit === 't' ? 'bales' : 't');
-    const parts = other && other.unit !== q.unit ? [`${oneDecimal.format(other.value)} ${other.unit}`] : [];
-    parts.push(`${oneDecimal.format(loads)} ${loads === 1 ? 'load' : 'loads'}`);
-    return `= ${parts.join(' · ')}`;
+    const parts: string[] = [];
+    for (const unit of ['t', 'bales'] as const) {
+      const size = loadSize(product, unit);
+      if (unit !== q.unit && size !== null) parts.push(`${oneDecimal.format(loads * size)} ${unit}`);
+    }
+    if (q.unit !== 'loads') parts.push(`${oneDecimal.format(loads)} ${loads === 1 ? 'load' : 'loads'}`);
+    return parts.length ? `= ${parts.join(' · ')}` : null;
+  }
+
+  /** One load in tons and bales, e.g. "30.3 t · 42.3 bales". */
+  perLoad(product: Product): string {
+    const parts: string[] = [];
+    for (const unit of ['t', 'bales'] as const) {
+      const size = loadSize(product, unit);
+      if (size !== null) parts.push(`${oneDecimal.format(size)} ${unit}`);
+    }
+    return parts.join(' · ') || '—';
+  }
+
+  formatDays(days: number): string {
+    if (!Number.isFinite(days)) return '—';
+    return new Intl.NumberFormat(undefined, { maximumFractionDigits: days < 1 ? 2 : 1 }).format(days);
+  }
+
+  /** Per-load size and days to make a load, for the settings card; null until plannable. */
+  productFacts(product: Product): { perLoad: string; days: string } | null {
+    const days = daysToMakeLoad(product);
+    return days === null ? null : { perLoad: this.perLoad(product), days: this.formatDays(days) };
   }
 
   // --- page lifecycle ----------------------------------------------------------------

@@ -85,11 +85,35 @@
             <button type="button" [class.segmented--on]="unit() === 'bales'" [attr.aria-pressed]="unit() === 'bales'"
               (click)="unit.set('bales')">Bales</button>
           </div>
+          <button type="button" class="row-button row-button--primary" (click)="recalc.open()"
+            [disabled]="!canRecalculate() || !readyPlans().length"
+            title="Count the floor and lock the rest of the month's loads">Recalculate</button>
           <button type="button" class="row-button" (click)="downloadLoadList()" [disabled]="!hasPlan()"
             title="Planned loads as a list, in the shipping planner's columns">Load list</button>
           <button type="button" class="row-button" (click)="downloadCsv()" [disabled]="!hasPlan()">Download CSV</button>
         </div>
       </div>
+
+      @if (lockState(); as ls) {
+        @if (!ls.locked) {
+          <p class="notice notice--warn lock-note">
+            <span>Live plan: loads re-plan with every change.
+              <button type="button" class="link-button" (click)="recalc.open()">Recalculate</button>
+              to lock this month's schedule.</span>
+          </p>
+        } @else if (ls.changedDays) {
+          <p class="notice notice--error lock-note" role="status">
+            <span>Loads locked {{ ls.at }}. Recalculating now would change {{ ls.changedDays }}
+              {{ ls.changedDays === 1 ? 'day' : 'days' }} of the plan.
+              <button type="button" class="link-button" (click)="recalc.open()">Recalculate</button></span>
+          </p>
+        } @else {
+          <p class="notice notice--ok lock-note">
+            <span>Loads locked {{ ls.at }} and up to date with every change since.
+              @if (ls.unlockedProducts) { {{ ls.unlockedProducts }} {{ ls.unlockedProducts === 1 ? 'product is' : 'products are' }} still live. }</span>
+          </p>
+        }
+      }
 
       @if (products().length) {
         <div class="tabs" role="group" aria-label="Show loads for">
@@ -284,6 +308,7 @@
                   (change)="setQuantityUnit(p, 'production', $event)" aria-label="Production unit">
                   <option value="t">t</option>
                   <option value="bales">bales</option>
+                  <option value="loads">loads</option>
                 </select>
               </span>
             </label>
@@ -311,6 +336,7 @@
                   (change)="setQuantityUnit(p, 'targetStock', $event)" aria-label="Target stock unit">
                   <option value="t">t</option>
                   <option value="bales">bales</option>
+                  <option value="loads">loads</option>
                 </select>
               </span>
             </label>
@@ -328,6 +354,7 @@
                   (change)="setQuantityUnit(p, 'maxStock', $event)" aria-label="Warehouse space unit">
                   <option value="t">t</option>
                   <option value="bales">bales</option>
+                  <option value="loads">loads</option>
                 </select>
               </span>
             </label>
@@ -345,6 +372,9 @@
             </label>
           </div>
 
+          @if (productFacts(p); as facts) {
+            <p class="product__facts">Per load {{ facts.perLoad }} &middot; Days to make a load {{ facts.days }}</p>
+          }
           @if (missingInput(p); as missing) {
             <p class="product__missing">{{ missing }}</p>
           }
@@ -391,6 +421,8 @@
         @if (backupNote(); as note) { <span class="hint" role="status">{{ note }}</span> }
       </div>
     </details>
+
+    <app-recalc-panel #recalc [year]="year()" [month]="month()" [todayIso]="todayIso" [unit]="unit()" />
 
     <!-- Files -------------------------------------------------------------------- -->
     <app-files />
@@ -447,7 +479,7 @@
                       Plan not started
                     } @else {
                       @if (od.day.hauling) {
-                        {{ e.plannedLoads }} planned
+                        {{ e.plannedLoads }} planned@if (e.locked) { (locked) }
                       } @else if (od.day.working) {
                         Production only
                       } @else {

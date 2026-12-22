@@ -71,6 +71,11 @@
         <span class="meter__track" data-flow="out"><span class="meter__fill" [style.width.%]="t.hauledPct"></span></span>
       </span>
 
+      <span class="tile__facts">
+        <span><span class="tile__fact-label">Per load</span> {{ t.perLoad }}</span>
+        <span><span class="tile__fact-label">Days to make a load</span> {{ t.daysToLoad }}</span>
+      </span>
+
       @if (t.dayOff) {
         <span class="tile__foot">{{ t.asOf }} is a day off</span>
       } @else if (t.productionOnly) {
@@ -84,7 +89,7 @@
       @if (t.missedLoads) {
         <span class="tile__missed">
           <i class="tile__missed-mark" aria-hidden="true"></i>
-          {{ t.missedLoads }} {{ t.missedLoads === 1 ? 'load' : 'loads' }} missed this month &mdash; caught up in the plan
+          {{ t.missedLoads }} {{ t.missedLoads === 1 ? 'load' : 'loads' }} missed this month
         </span>
       }
     </button>

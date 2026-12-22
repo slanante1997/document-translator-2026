@@ -49,6 +49,8 @@ export class LoadPlanStore {
   readonly counts = computed(() => this.data().counts);
   readonly comments = computed(() => this.data().comments);
   readonly hauled = computed(() => this.data().hauled);
+  readonly schedule = computed(() => this.data().schedule);
+  readonly recalculatedAt = computed(() => this.data().recalculatedAt);
 
   /** The password the data was loaded with; trails `access.key` while unlocking. */
   private key: string | null = null;
@@ -283,7 +285,8 @@ export class LoadPlanStore {
     this.update((d) => {
       const { [id]: _removed, ...counts } = d.counts;
       const { [id]: _removedHauls, ...hauled } = d.hauled;
-      return { ...d, products: d.products.filter((p) => p.id !== id), counts, hauled };
+      const { [id]: _removedSchedule, ...schedule } = d.schedule;
+      return { ...d, products: d.products.filter((p) => p.id !== id), counts, hauled, schedule };
     });
   }
 
@@ -332,6 +335,24 @@ export class LoadPlanStore {
     return added.length;
   }
 
+  /**
+   * Locks newly recalculated loads in place. Each product's locked days from
+   * `from` up to `to` are replaced by its new schedule; earlier locked days
+   * are kept as the record of what was booked.
+   */
+  applySchedule(schedules: Record<string, Record<string, number>>, from: string, to: string): void {
+    this.update((d) => {
+      const schedule = { ...d.schedule };
+      for (const [productId, days] of Object.entries(schedules)) {
+        const kept = Object.fromEntries(
+          Object.entries(schedule[productId] ?? {}).filter(([date]) => date < from || date > to)
+        );
+        schedule[productId] = { ...kept, ...days };
+      }
+      return { ...d, schedule, recalculatedAt: new Date().toISOString() };
+    });
+  }
+
   /** Records (or, with null, clears) the loads a product actually hauled on a day. */
   setHauled(productId: string, date: string, loads: number | null): void {
     this.update((d) => {
@@ -374,6 +395,8 @@ function normalise(raw: unknown): PlannerData | null {
     counts: plan.counts && typeof plan.counts === 'object' ? plan.counts : {},
     comments,
     hauled: plan.hauled && typeof plan.hauled === 'object' ? plan.hauled : {},
+    schedule: plan.schedule && typeof plan.schedule === 'object' ? plan.schedule : {},
+    recalculatedAt: typeof plan.recalculatedAt === 'string' ? plan.recalculatedAt : null,
   };
 }
 

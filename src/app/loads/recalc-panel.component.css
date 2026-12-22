@@ -1,0 +1,176 @@
+.recalc {
+  width: min(44rem, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  padding: 0;
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 20px 50px -12px rgb(0 0 0 / 0.35);
+}
+
+.recalc::backdrop {
+  background: rgb(0 0 0 / 0.35);
+}
+
+.recalc__body {
+  padding: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.recalc h2 {
+  margin: 0;
+  font-size: 1.0625rem;
+}
+
+.recalc__close {
+  width: 2rem;
+  height: 2rem;
+  font: inherit;
+  font-size: 1.25rem;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  cursor: pointer;
+}
+
+.recalc__when {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem 0.75rem;
+}
+
+.field__label {
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}
+
+.segmented {
+  display: inline-flex;
+  padding: 2px;
+  background: var(--surface-sunken);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.segmented button {
+  min-height: 1.75rem;
+  padding: 0 0.7rem;
+  font: inherit;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+  background: none;
+  border: none;
+  border-radius: 6px;
+  cursor: pointer;
+}
+
+.segmented button.segmented--on {
+  color: var(--text);
+  background: var(--surface);
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.08);
+}
+
+/* --- table ---------------------------------------------------------------------- */
+
+.recalc__table {
+  display: flex;
+  flex-direction: column;
+  max-height: 50vh;
+  overflow-y: auto;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+}
+
+.recalc__row {
+  display: grid;
+  grid-template-columns: minmax(7rem, 1.2fr) repeat(3, minmax(0, 1fr));
+  align-items: center;
+  gap: 0.75rem;
+  padding: 0.55rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+/* Without a floor column (a later month), three columns. */
+.recalc__row--three {
+  grid-template-columns: minmax(7rem, 1.2fr) repeat(2, minmax(0, 1fr));
+}
+
+.recalc__row + .recalc__row {
+  border-top: 1px solid var(--border);
+}
+
+.recalc__row--head {
+  position: sticky;
+  top: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+  background: var(--surface);
+}
+
+.recalc__row > span {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.recalc__name {
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.recalc__meta {
+  font-size: 0.75rem;
+  color: var(--text-muted);
+}
+
+.recalc input {
+  width: 100%;
+  max-width: 7rem;
+  padding: 0.4rem 0.55rem;
+  font: inherit;
+  font-size: 0.875rem;
+  color: inherit;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+}
+
+.recalc input:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.recalc__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.recalc__actions .primary {
+  width: auto;
+  padding-inline: 1.25rem;
+}
+
+@media (max-width: 30rem) {
+  .recalc__row,
+  .recalc__row--three {
+    grid-template-columns: 1fr 1fr;
+  }
+
+  .recalc__row--head {
+    display: none;
+  }
+
+  .recalc__name {
+    grid-column: 1 / -1;
+  }
+}

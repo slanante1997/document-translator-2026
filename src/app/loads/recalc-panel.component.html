@@ -1,0 +1,74 @@
+<dialog #panel class="recalc" aria-labelledby="recalc-title" (click)="onBackdrop($event)">
+  <div class="recalc__body">
+    <div class="section-head">
+      <h2 id="recalc-title">Recalculate the month</h2>
+      <button type="button" class="recalc__close" (click)="close()" aria-label="Close">&times;</button>
+    </div>
+
+    <p class="hint">
+      Re-plans every product from {{ label(from()) }} to {{ label(monthEnd()) }} so stock ends the month as
+      close to its target as the trucks allow, then locks those loads in. Later edits update stock and
+      warnings but leave the locked loads alone until you recalculate again.
+    </p>
+
+    @if (isCurrentMonth()) {
+      <div class="recalc__when">
+        <span class="field__label">Loads on floor counted at the</span>
+        <div class="segmented" role="group" aria-label="When the floor was counted">
+          <button type="button" [class.segmented--on]="countedAt() === 'start'" [attr.aria-pressed]="countedAt() === 'start'"
+            (click)="countedAt.set('start')">Start of today</button>
+          <button type="button" [class.segmented--on]="countedAt() === 'end'" [attr.aria-pressed]="countedAt() === 'end'"
+            (click)="countedAt.set('end')">End of today</button>
+        </div>
+      </div>
+    }
+
+    @if (rows().length) {
+      <div class="recalc__table" role="table" aria-label="Recalculated plan">
+        <div class="recalc__row recalc__row--head" [class.recalc__row--three]="!isCurrentMonth()" role="row">
+          <span role="columnheader">Product</span>
+          @if (isCurrentMonth()) { <span role="columnheader">Loads on floor</span> }
+          <span role="columnheader">Loads to ship</span>
+          <span role="columnheader">Month-end stock</span>
+        </div>
+        @for (r of rows(); track r.product.id) {
+          <div class="recalc__row" [class.recalc__row--three]="!isCurrentMonth()" role="row">
+            <span role="cell" class="recalc__name">{{ r.product.name }}</span>
+            @if (isCurrentMonth()) {
+              <span role="cell">
+                <input type="text" inputmode="decimal" [placeholder]="loads(r.projectedLoads)"
+                  (input)="setFloor(r.product.id, $event)" [attr.aria-label]="r.product.name + ' loads on floor'" />
+                <span class="recalc__meta">{{ r.floorLoads === null ? 'Projected' : 'Counted' }}</span>
+              </span>
+            }
+            <span role="cell">
+              <strong>{{ r.loads }}</strong>
+              <span class="recalc__meta">over {{ r.haulDays }} {{ r.haulDays === 1 ? 'day' : 'days' }}@if (r.haulDays) { &middot; {{ loads(r.loads / r.haulDays) }}/day }</span>
+            </span>
+            <span role="cell">
+              {{ stock(r.monthEndLoads, r.product) }}
+              <span class="recalc__meta">target {{ stock(r.targetLoads, r.product) }}</span>
+            </span>
+          </div>
+        }
+      </div>
+      <p class="hint">
+        Leave a floor count blank to start from the plan's own projection. A count is saved as the
+        {{ countedAt() === 'start' ? 'end of yesterday' : 'end of today' }}, like any other stock count.
+      </p>
+    } @else {
+      <p class="notice notice--warn">Nothing left to plan in this month.</p>
+    }
+
+    @if (applied(); as note) {
+      <p class="notice notice--ok" role="status">{{ note }}</p>
+    }
+
+    <div class="recalc__actions">
+      <button type="button" class="primary" [disabled]="!rows().length" (click)="apply()">
+        Recalculate and lock {{ totalLoads() }} loads
+      </button>
+      <button type="button" class="link-button" (click)="close()">{{ applied() ? 'Done' : 'Cancel' }}</button>
+    </div>
+  </div>
+</dialog>

@@ -1,5 +1,6 @@
 import { PLANT_COMMODITIES } from './commodity-template';
 import {
+  daysToMakeLoad,
   derivedLoadSize,
   fromLoads,
   loadListCsv,
@@ -8,6 +9,7 @@ import {
   monthDays,
   planCsv,
   planProduct,
+  recalculateMonth,
   toLoads,
   type Product,
   type ProductPlan,
@@ -243,5 +245,78 @@ describe('plant commodity template', () => {
       expect(c.tonsPerLoad).toBeGreaterThan(0);
       if (c.balesPerDay !== null) expect(c.balesPerDay).toBeGreaterThan(0);
     }
+  });
+});
+
+describe('loads as a unit and days to make a load', () => {
+  it('treats one load as one load, for any product', () => {
+    const p = product();
+    expect(toLoads({ value: 3, unit: 'loads' }, p)).toBe(3);
+    expect(fromLoads(2, product({ tonsPerLoad: null }), 't')).toEqual({ value: 2, unit: 'loads' });
+    expect(plan(product({ targetStock: { value: 2, unit: 'loads' } })).targetLoads).toBe(2);
+  });
+
+  it('works out the days it takes to produce one load', () => {
+    expect(daysToMakeLoad(product())).toBeCloseTo(25 / 60, 9);
+    // PET from the Loads tab: 31 bales a load at 10.33 bales a day is ~3 days.
+    const pet = product({ production: { value: 10.33, unit: 'bales' }, balesPerLoad: 31 });
+    expect(daysToMakeLoad(pet)).toBeCloseTo(3.001, 3);
+    expect(daysToMakeLoad(product({ production: null }))).toBeNull();
+  });
+});
+
+describe('locked schedule and recalculation', () => {
+  const counts = { '2026-12-20': { value: 10, unit: 'loads' as const } };
+  const p = product({ targetStock: { value: 2, unit: 'loads' } });
+
+  it('keeps locked loads in place of the live rule', () => {
+    const pl = plan(p, { counts });
+    const locked = planProduct(p, counts, {}, DEC.year, DEC.month, {}, { '2026-12-21': 1 })!;
+    expect(locked.days[20].locked).toBeTrue();
+    expect(locked.days[20].loads).toBe(1);
+    expect(pl.days[20].locked).toBeFalse();
+  });
+
+  it('spreads loads evenly so the month ends as near target as whole loads allow', () => {
+    const schedule = recalculateMonth(p, counts, {}, {}, {}, '2026-12-21')!;
+    const values = Object.values(schedule);
+    // 10 on the floor + 9 working days x 2.4 = 31.6, less a 2-load target: 29 whole loads.
+    expect(values.length).toBe(9);
+    expect(values.reduce((a, b) => a + b, 0)).toBe(29);
+    expect(Math.max(...values) - Math.min(...values)).toBeLessThanOrEqual(1);
+    const after = planProduct(p, counts, {}, DEC.year, DEC.month, {}, schedule)!;
+    expect(after.closingLoads).toBeGreaterThanOrEqual(2 - 1e-9);
+    expect(after.closingLoads).toBeLessThan(3);
+  });
+
+  it('stays within the daily limit and what is on the floor', () => {
+    const capped = recalculateMonth({ ...p, maxLoadsPerDay: 3 }, counts, {}, {}, {}, '2026-12-21')!;
+    expect(Math.max(...Object.values(capped))).toBe(3);
+    // Nothing on the floor and little made: never ships loads that do not exist yet.
+    const thin = product({ production: { value: 10, unit: 't' } });
+    const sched = recalculateMonth(thin, { '2026-12-20': { value: 0, unit: 'loads' } }, {}, {}, {}, '2026-12-21')!;
+    const after = planProduct(thin, { '2026-12-20': { value: 0, unit: 'loads' } }, {}, DEC.year, DEC.month, {}, sched)!;
+    for (const d of after.days.slice(20)) expect(d.closingLoads).toBeGreaterThanOrEqual(0);
+    expect(Object.values(sched).reduce((a, b) => a + b, 0)).toBe(Math.floor((9 * 10) / 25));
+  });
+
+  it('leaves days with recorded hauls out and counts them as shipped', () => {
+    const schedule = recalculateMonth(p, counts, {}, { '2026-12-21': 5 }, {}, '2026-12-21')!;
+    expect('2026-12-21' in schedule).toBeFalse();
+    expect(Object.values(schedule).reduce((a, b) => a + b, 0)).toBe(24);
+  });
+
+  it('starts after a count dated inside the range, so the count is used', () => {
+    const withToday = { ...counts, '2026-12-21': { value: 20, unit: 'loads' as const } };
+    const schedule = recalculateMonth(p, withToday, {}, {}, {}, '2026-12-21')!;
+    expect('2026-12-21' in schedule).toBeFalse();
+    // 20 on the floor after the 21st + 8 working days x 2.4 = 39.2, less 2: 37 whole loads.
+    expect(Object.values(schedule).reduce((x, y) => x + y, 0)).toBe(37);
+  });
+
+  it('skips weekend make-up days and days off', () => {
+    const schedule = recalculateMonth(p, counts, { '2026-12-26': true, '2026-12-25': false }, {}, {}, '2026-12-21')!;
+    expect('2026-12-26' in schedule).toBeFalse();
+    expect('2026-12-25' in schedule).toBeFalse();
   });
 });

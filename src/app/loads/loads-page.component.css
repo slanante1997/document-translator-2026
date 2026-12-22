@@ -814,3 +814,19 @@ select:focus-visible {
 .backup-select {
   width: auto;
 }
+
+.row-button--primary {
+  color: #fff;
+  background: var(--accent);
+  border-color: var(--accent);
+}
+
+.lock-note {
+  display: block;
+}
+
+.product__facts {
+  margin: 0;
+  font-size: 0.8125rem;
+  color: var(--text-muted);
+}

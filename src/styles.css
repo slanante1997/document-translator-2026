@@ -156,6 +156,12 @@ body {
   border: 1px solid var(--err-border);
 }
 
+.notice--ok {
+  color: var(--text);
+  background: var(--ok-bg);
+  border: 1px solid var(--ok-border);
+}
+
 .notice--warn {
   color: var(--text-muted);
   background: var(--surface-sunken);

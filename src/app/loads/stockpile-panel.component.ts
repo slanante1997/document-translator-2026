@@ -30,6 +30,10 @@ export interface StockTile {
   missedLoads: number;
   /** "Customer via Hauler", or empty when neither is set. */
   route: string;
+  /** One load in tons and bales, e.g. "30.3 t · 42.3 bales". */
+  perLoad: string;
+  /** Working days to produce one load, formatted. */
+  daysToLoad: string;
   /** Warehouse limit, formatted, or null for none. */
   capacity: string | null;
   capacityPct: number | null;
